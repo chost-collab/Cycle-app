@@ -2,6 +2,7 @@ import * as store from './store.js';
 import { STICKERS } from './stickers.js';
 import { EXTRAS } from './extras.js';
 import { predict, dayMarks, findPeriods, learn, todayKey, addDays, diffDays, fromKey, toKey } from './cycle.js';
+import { FOODS, AISLES, PREFS, GOALS, EASY, FOOD_PHASES, todayFoods, shoppingList, excludedTags, loggedWord } from './food.js';
 
 const app = document.getElementById('app');
 
@@ -95,6 +96,8 @@ const icon = {
   bars: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 19V11M12 19V5M19 19v-6"/></svg>',
   mail: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 7l8 6 8-6"/><rect x="3" y="5" width="18" height="14" rx="3"/></svg>',
   heart: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
+  food: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8c-1.6-1.4-5-1.4-6.4 1.2-1.5 2.8-.4 7.3 2.2 9.8 1.3 1.2 2.7 1 4.2.3 1.5.7 2.9.9 4.2-.3 2.6-2.5 3.7-7 2.2-9.8C17 6.6 13.6 6.6 12 8z"/><path d="M12 8c0-2 .8-3.6 2.8-4.6"/></svg>',
+  sliders: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
   chev: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
 };
 
@@ -144,6 +147,7 @@ function nav(current) {
     ${tab('today', 'Today', icon.today)}
     ${tab('calendar', 'Calendar', icon.cal)}
     ${tab('log', 'Log', icon.plus)}
+    ${tab('food', 'Food', icon.food)}
     ${tab('history', 'History', icon.bars)}
   </nav>`;
 }
@@ -177,13 +181,15 @@ function render() {
         break;
       }
       case 'history': html = historyScreen(); break;
+      case 'food': html = foodScreen(); break;
+      case 'food-prefs': html = foodPrefsScreen(); withNav = false; break;
       case 'settings': html = settingsScreen(); withNav = false; break;
       case 'notes': html = notesScreen(); withNav = false; break;
       case 'pin': html = pinSetupScreen(); withNav = false; break;
       case 'gift': html = `<section class="screen"><div class="header-left"><a class="icon-btn" href="#settings" aria-label="Back">${icon.back}</a></div>${giftCard()}</section>`; withNav = false; break;
       default: html = todayScreen();
     }
-    if (withNav) html += nav(r.name === 'log' ? 'log' : r.name in { calendar: 1, history: 1 } ? r.name : 'today');
+    if (withNav) html += nav(r.name === 'log' ? 'log' : r.name in { calendar: 1, history: 1, food: 1 } ? r.name : 'today');
     if (r.name === 'log' && ui.sheet) html += sheetHtml();
     else ui.lastRoute = r.name;
     if (ui.surprise) html += surpriseOverlay();
@@ -884,6 +890,168 @@ function historyScreen() {
   </section>`;
 }
 
+// ---------- Food ----------
+
+// Her food choices, with defaults for data saved before the Food screen existed
+function foodState(d = store.get()) {
+  const f = d.food || {};
+  // Ticks last a week, then the item shows as still to buy
+  const weekAgo = addDays(todayKey(), -7);
+  const ticked = Object.fromEntries(Object.entries(f.ticked || {}).filter(([, day]) => day > weekAgo));
+  return { prefs: f.prefs || [], hidden: f.hidden || [], ticked, extras: f.extras || [], days: f.days || 5 };
+}
+function updateFood(fn) {
+  store.update((d) => {
+    d.food = foodState(d);
+    fn(d.food);
+  });
+}
+const PHASE_FOR = {
+  menstrual: 'your period', follicular: 'the days after your period', ovulatory: 'ovulation days',
+  luteal: 'the second half of your cycle', pms: 'the days before your period', general: 'any day',
+};
+function dayWord(key, today) {
+  if (key === today) return 'today';
+  if (key === addDays(today, 1)) return 'tomorrow';
+  return shortDate(key);
+}
+function dayRange(from, to, today) {
+  if (from === to) return dayWord(from, today);
+  return `${dayWord(from, today)} to ${dayWord(to, today)}`;
+}
+function listWords(list) {
+  return list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+}
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const foodTile = (id) => `<span class="food-emoji" aria-hidden="true">${FOODS[id][1]}</span>`;
+
+function foodScreen() {
+  const data = store.get();
+  const today = todayKey();
+  const fs = foodState(data);
+  const fertileOn = data.settings.fertile !== false;
+  const p = predict(data.days, data.settings, today);
+  const t = todayFoods({ p, days: data.days, today, food: fs, fertileOn });
+  const list = shoppingList({ p, days: data.days, today, food: fs, fertileOn, n: fs.days });
+
+  // What today's suggestions are based on
+  const ph = FOOD_PHASES[t.phase];
+  const basis = [];
+  if (t.plan.phase) basis.push(`<b>${t.phase === 'pms' && p.late > 0 ? 'Period due' : ph[0]}</b>${t.plan.cd && !(t.plan.expected) ? ` (day ${p.cycleDay})` : ''}`);
+  if (t.logged.length) basis.push(`${listWords(t.logged.map(loggedWord))} you logged today`);
+  if (t.patterns.length) basis.push(`${listWords(t.patterns.slice(0, 2).map(loggedWord))} you often get around now`);
+
+  const forText = (src) =>
+    src.kind === 'logged' ? `for the ${loggedWord(src.thing)} you logged`
+      : src.kind === 'pattern' ? `for the ${loggedWord(src.thing)} you often get now`
+        : `for ${PHASE_FOR[src.phase] || 'today'}`;
+  const items = t.items
+    .map((it) => `<li class="food-item">${foodTile(it.food)}<div><p class="food-name"><b>${FOODS[it.food][0]}</b> <span class="food-tag">${GOALS[it.goal][0]}</span></p>
+      <p class="muted small">${it.why}.${it.source.kind === 'phase' ? '' : ` <span class="for">${cap(forText(it.source))}.</span>`}</p></div></li>`)
+    .join('');
+  const easy = t.avoid
+    .map(([k, src]) => `<p class="small easy"><b>Go easy on ${EASY[k][0].toLowerCase()}:</b> ${EASY[k][1]}${src.kind === 'logged' ? ` (you logged ${loggedWord(src.thing)})` : ''}.</p>`)
+    .join('');
+
+  // Shopping list
+  const spanText = list.spans
+    .map((s) => `<li><b>${cap(dayRange(s.from, s.to, today))}:</b> ${s.phase === 'general' ? 'no cycle info yet' : s.expected && s.phase === 'menstrual' ? 'period expected' : s.phase === 'pms' && p.late > 0 ? 'period due any day' : FOOD_PHASES[s.phase][0].toLowerCase()}</li>`)
+    .join('');
+  const daysBtn = (n) => `<button class="pick" data-action="food-days" data-v="${n}" aria-pressed="${fs.days === n}">${n} days</button>`;
+  const groups = AISLES.map(([aisle, name]) => {
+    const rows = list.items.filter((x) => x.aisle === aisle);
+    if (!rows.length) return '';
+    return `<h3>${name}</h3><ul class="shop-list">${rows
+      .map((x) => {
+        const done = !!fs.ticked[x.food];
+        const reason = `${forText(x.source)} (${dayRange(x.from, x.to, today)})`;
+        return `<li><label class="shop-item${done ? ' done' : ''}"><input type="checkbox" data-input="food-tick" data-id="${x.food}" ${done ? 'checked' : ''}>${foodTile(x.food)}<span><b>${FOODS[x.food][0]}</b>
+          <span class="muted small">${cap(reason)}.<span class="hide-compact"> ${x.why}.</span></span></span></label></li>`;
+      })
+      .join('')}</ul>`;
+  }).join('');
+  const extras = fs.extras
+    .map((x) => `<li><label class="shop-item${x.done ? ' done' : ''}"><input type="checkbox" data-input="food-extra" data-id="${x.id}" ${x.done ? 'checked' : ''}><span><b>${esc(x.text)}</b></span></label>
+      <button class="icon-btn small-x" data-action="food-extra-del" data-id="${x.id}" aria-label="Remove ${esc(x.text)}">${icon.close}</button></li>`)
+    .join('');
+  const anyTicked = list.items.some((x) => fs.ticked[x.food]) || fs.extras.some((x) => x.done);
+
+  return `<section class="screen food-screen">
+    <div class="header"><h1>Food</h1><a class="icon-btn" href="#food-prefs" aria-label="Food preferences">${icon.sliders}</a></div>
+    <div class="card">
+      <h2>Good to eat today</h2>
+      ${basis.length ? `<p class="small basis">Based on ${basis.join(' · ')}</p>` : ''}
+      <p class="muted small hide-compact">${ph[1]}</p>
+      <ul class="food-list">${items || '<li class="muted">Nothing fits your food preferences. Try changing them.</li>'}</ul>
+      ${easy}
+    </div>
+    <div class="card">
+      <h2>Shopping list</h2>
+      <div class="chips" role="group" aria-label="How many days to shop for">${daysBtn(3)}${daysBtn(5)}${daysBtn(7)}</div>
+      <div class="basis small hide-compact"><p>Based on the next ${fs.days} days:</p><ul class="spans">${spanText}</ul>
+        ${list.patterns.length ? `<p>You've often logged ${listWords(list.patterns.slice(0, 3).map(loggedWord))} at this point in past cycles, so there's something for that too.</p>` : ''}</div>
+      ${groups}
+      <h3>Your extras</h3>
+      ${extras ? `<ul class="shop-list">${extras}</ul>` : ''}
+      <div class="add-row"><input type="text" id="food-add" maxlength="60" placeholder="Add something else" aria-label="Add something else to the list"><button class="btn purple small" data-action="food-add">Add</button></div>
+      <div class="btn-row"><button class="btn small" data-action="food-share">Share list</button>
+      ${anyTicked ? '<button class="btn ghost small" data-action="food-clear">Clear ticked</button>' : ''}</div>
+    </div>
+    <p class="muted small hide-compact" style="line-height:1.5"><b>How this works:</b> ideas follow your cycle phase, anything you log today, and things you've logged at the same point in past cycles. The more you log, the more it fits you. The list changes once a week so your ticks stay put.</p>
+  </section>`;
+}
+
+function foodPrefsScreen() {
+  const fs = foodState();
+  const ex = excludedTags(fs.prefs);
+  const prefBtn = ([id, label]) => `<button class="pick" data-action="food-pref" data-v="${id}" aria-pressed="${fs.prefs.includes(id)}">${label}</button>`;
+  const foods = Object.entries(FOODS)
+    .filter(([, f]) => !f[3].some((t) => ex.has(t)))
+    .sort((a, b) => a[1][0].localeCompare(b[1][0]))
+    .map(([id, f]) => `<button class="pick food-pick" data-action="food-hide" data-v="${id}" aria-pressed="${fs.hidden.includes(id)}"><span aria-hidden="true">${f[1]}</span> ${f[0]}</button>`)
+    .join('');
+  return `<section class="screen">
+    <div class="header-left"><button class="icon-btn" data-action="back" aria-label="Back">${icon.back}</button><h1 style="font-size:22px">Food preferences</h1></div>
+    <div class="card">
+      <h2>How you eat</h2>
+      <p class="muted small">Suggestions and the shopping list leave out anything these rule out.</p>
+      <div class="chips">${PREFS.map(prefBtn).join('')}</div>
+    </div>
+    <div class="card">
+      <h2>Foods you don't like</h2>
+      <p class="muted small">Tap any you'd rather not see. Tap again to bring them back.</p>
+      <div class="chips">${foods}</div>
+    </div>
+  </section>`;
+}
+
+async function shareList() {
+  const data = store.get();
+  const fs = foodState(data);
+  const today = todayKey();
+  const p = predict(data.days, data.settings, today);
+  const list = shoppingList({ p, days: data.days, today, food: fs, fertileOn: data.settings.fertile !== false, n: fs.days });
+  const lines = ['Shopping list', ''];
+  for (const [aisle, name] of AISLES) {
+    const rows = list.items.filter((x) => x.aisle === aisle && !fs.ticked[x.food]);
+    if (rows.length) lines.push(name, ...rows.map((x) => `- ${FOODS[x.food][0]}`), '');
+  }
+  const own = fs.extras.filter((x) => !x.done);
+  if (own.length) lines.push('Extras', ...own.map((x) => `- ${x.text}`), '');
+  const text = lines.join('\n').trim();
+  try {
+    if (navigator.share) return await navigator.share({ text });
+  } catch (e) {
+    if (e && e.name === 'AbortError') return; // she closed the share sheet
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('List copied');
+  } catch (e) {
+    toast("Couldn't share the list");
+  }
+}
+
 // ---------- Settings ----------
 
 function settingsScreen() {
@@ -898,6 +1066,7 @@ function settingsScreen() {
     </div>
     <div class="card">
       <a class="link-btn" href="#notes" style="text-decoration:none">Notes to future me ${icon.chev}</a>
+      <a class="link-btn" href="#food-prefs" style="text-decoration:none">Food preferences ${icon.chev}</a>
       ${(data.profile || {}).from || (data.profile || {}).msg ? `<a class="link-btn" href="#gift" style="text-decoration:none">Your gift message ${icon.chev}</a>` : ''}
     </div>
     <div class="card">
@@ -1196,6 +1365,45 @@ app.addEventListener('click', (e) => {
       if (v === 'write') go('notes');
       else render();
       break;
+    case 'food-days':
+      updateFood((f) => (f.days = Number(v)));
+      render();
+      break;
+    case 'food-pref':
+      updateFood((f) => {
+        f.prefs = f.prefs.includes(v) ? f.prefs.filter((x) => x !== v) : [...f.prefs, v];
+      });
+      render();
+      break;
+    case 'food-hide':
+      updateFood((f) => {
+        f.hidden = f.hidden.includes(v) ? f.hidden.filter((x) => x !== v) : [...f.hidden, v];
+      });
+      render();
+      break;
+    case 'food-add': {
+      const box = document.getElementById('food-add');
+      const t = box.value.trim().slice(0, 60);
+      if (!t) return toast('Type something to add');
+      updateFood((f) => f.extras.push({ id: Date.now().toString(36), text: t, done: false }));
+      render();
+      document.getElementById('food-add')?.focus();
+      break;
+    }
+    case 'food-extra-del':
+      updateFood((f) => (f.extras = f.extras.filter((x) => x.id !== el.dataset.id)));
+      render();
+      break;
+    case 'food-clear':
+      updateFood((f) => {
+        f.ticked = {};
+        f.extras = f.extras.filter((x) => !x.done);
+      });
+      render();
+      break;
+    case 'food-share':
+      shareList();
+      break;
     case 'backup':
       backup();
       break;
@@ -1273,6 +1481,17 @@ app.addEventListener('change', (e) => {
   }
   if (k === 'fertile') {
     store.update((d) => (d.settings.fertile = e.target.checked));
+  }
+  if (k === 'food-tick' || k === 'food-extra') {
+    const id = e.target.dataset.id;
+    const on = e.target.checked;
+    updateFood((f) => {
+      if (k === 'food-extra') f.extras.forEach((x) => x.id === id && (x.done = on));
+      else if (on) f.ticked[id] = todayKey();
+      else delete f.ticked[id];
+    });
+    e.target.closest('.shop-item')?.classList.toggle('done', on);
+    if (!app.querySelector('[data-action="food-clear"]')) render(); // show "Clear ticked"
   }
 });
 
