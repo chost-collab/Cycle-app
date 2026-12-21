@@ -376,12 +376,13 @@ function cycleStrip(p, data, fertileOn) {
 }
 
 function buddyCard(phase) {
+  const hello = 'Hi there';
   const b = {
     period: ['BuddyPeriod', 'Be gentle with yourself', 'A warm hug, water and rest help.', 'var(--buddy-period)'],
     fertile: ['BuddyFertile', 'Blooming days', 'Energy is often higher this week.', 'var(--buddy-fertile)'],
     soon: ['BuddyPMS', 'Get ready', 'Pop pads and a treat in your bag.', 'var(--buddy-soon)'],
-    steady: ['BuddyHello', 'Hello, lovely', 'Nothing to log yet. Have a great day!', 'var(--card)'],
-    none: ['BuddyHello', 'Hello, lovely', 'Nothing to log yet. Have a great day!', 'var(--card)'],
+    steady: ['BuddyHello', hello, 'Nothing to log yet. Have a great day!', 'var(--card)'],
+    none: ['BuddyHello', hello, 'Nothing to log yet. Have a great day!', 'var(--card)'],
   }[phase];
   return `<div class="buddy hide-compact" style="background:${b[3]}">${bear(b[0], 96)}<div><b>${b[1]}</b><span>${b[2]}</span></div></div>`;
 }
