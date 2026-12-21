@@ -441,13 +441,13 @@ function todayScreen() {
   const lastP = findPeriods(data.days).filter((x) => x.start <= today).pop();
   const sinceEnd = lastP ? diffDays(lastP.end, today) : -1;
   if (data.notes && lastP && !p.onPeriod && sinceEnd >= 3 && sinceEnd <= 10 && data.notePromptFor !== lastP.start) {
-    banners += `<div class="banner" style="flex-direction:row;align-items:center;gap:12px">
+    banners += `<div class="banner note-banner hide-compact">
       ${bear('Note', 56)}
-      <div style="display:flex;flex-direction:column;gap:8px;flex:1;min-width:0">
+      <div class="note-banner-text">
         <p><b>Feeling good today?</b></p>
         <p class="muted small">Leave a kind note for your future self. It might pop up on a day you need it.</p>
-        <div class="btn-row"><button class="btn purple small" style="white-space:nowrap;padding:0 12px" data-action="note-nudge" data-v="write" data-p="${lastP.start}">Write a note</button>
-        <button class="btn ghost small" style="white-space:nowrap;padding:0 12px" data-action="note-nudge" data-v="later" data-p="${lastP.start}">Not now</button></div>
+        <div class="btn-row"><button class="btn purple small" data-action="note-nudge" data-v="write" data-p="${lastP.start}">Write a note</button>
+        <button class="btn ghost small" data-action="note-nudge" data-v="later" data-p="${lastP.start}">Not now</button></div>
       </div></div>`;
   }
 
