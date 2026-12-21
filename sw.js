@@ -1,6 +1,6 @@
 // Keeps the app working offline. Bump VERSION whenever any file changes,
 // so phones pick up the update.
-const VERSION = 'v6';
+const VERSION = 'v7';
 const CACHE = 'cycle-' + VERSION;
 const FILES = [
   './',
