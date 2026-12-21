@@ -608,8 +608,30 @@ module.exports = async function journeys(browser, baseURL) {
     const shared = await page.evaluate(() => window.__shared || '');
     ok('Share list sends the items still to buy', shared.startsWith('Shopping list') && !shared.includes('- ' + tickedName + '\n') && shared.split('\n- ').length > 3, shared);
 
+    await page.fill('#food-add', 'Tissues');
+    await page.press('#food-add', 'Enter');
+    ok('Enter in "Add something else" adds the item', (await stored(page)).food.extras.some((x) => x.text === 'Tissues'));
+
+    // Log opened while on Food keeps Food underneath and goes back to it
+    await page.goto(URL + '#food');
+    await page.waitForSelector('.food-screen');
+    await page.click('nav a[href="#log"]');
+    await page.waitForSelector('.sheet');
+    ok('Log opened from Food shows Food underneath', await page.isVisible('.food-screen'));
+    await page.click('[data-action="sheet-close"] >> nth=-1');
+    await page.waitForTimeout(200);
+    ok('closing Log goes back to Food', (await page.evaluate(() => location.hash)) === '#food' && (await page.isVisible('.food-screen')));
     ok('no script errors on the Food screens', !page.errors.length, page.errors.join('; '));
     await ctx.close();
+  }
+  // A damaged backup can't break the Food tab
+  {
+    const { ctx, page } = await fresh(browser, { data: { ...S.typical, food: { extras: [null, { id: 'a', text: 'Ok item' }, { text: 7 }], ticked: ['x'], days: 'lots' } }, hash: '#food' });
+    ok('Food tab still shows with damaged saved food data', (await page.locator('.food-item').count()) >= 3 && (await text(page)).includes('Ok item'));
+    const { ctx: ctx2, page: page2 } = await fresh(browser, { data: { ...S.typical, food: { extras: 'oops', ticked: null } }, hash: '#food' });
+    ok('Food tab still shows when saved extras are not a list', (await page2.locator('.food-item').count()) >= 3 && !page.errors.length && !page2.errors.length, [...page.errors, ...page2.errors].join('; '));
+    await ctx.close();
+    await ctx2.close();
   }
 
   // 17. Food agrees with Today, and the small things around it
