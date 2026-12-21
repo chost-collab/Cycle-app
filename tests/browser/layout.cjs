@@ -61,6 +61,8 @@ const screens = [
   ['longCycle', 'phase pop-up: follicular', '#today', ['?phase-info']],
   ['fertile', 'phase pop-up: ovulatory', '#today', ['?phase-info']],
   ['typical', 'phase pop-up: luteal', '#today', ['?phase-info']],
+  ['spotting', 'calendar with spotting days', '#calendar'],
+  ['loggedAfterPeriod', 'today, logged after a period', '#today'],
   ['typical', 'food', '#food'],
   ['onPeriod', 'food on period', '#food'],
   ['fertile', 'food fertile', '#food'],

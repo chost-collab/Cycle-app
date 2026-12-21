@@ -682,5 +682,51 @@ module.exports = async function journeys(browser, baseURL) {
     await ctx.close();
   }
 
+  // 18. Spotting on the calendar, and Today once today is logged
+  {
+    const { ctx, page } = await fresh(browser, { data: S.spotting, hash: '#calendar' });
+    const cell = (k) => page.evaluate((key) => {
+      const b = document.querySelector(`[data-date="${key}"]`);
+      return { cls: b.className, label: b.getAttribute('aria-label'), badge: !!b.querySelector('.cal-badge'), bg: getComputedStyle(b.querySelector('span')).backgroundColor };
+    }, k);
+    const plain = await cell('2026-12-15');
+    ok('a spotting day is marked on the calendar (fill, small drop, read out as spotting)', plain.cls.includes('spotting') && plain.badge && plain.label.includes('spotting') && plain.bg !== 'rgba(0, 0, 0, 0)', JSON.stringify(plain));
+    const fert = await cell('2026-12-05');
+    ok('spotting in the fertile window still shows as spotting and is read out as both', fert.cls.includes('spotting') && /spotting/.test(fert.label) && /fertile/.test(fert.label), JSON.stringify(fert));
+    const ov = await cell('2026-12-08');
+    ok('the likely ovulation mark wins over spotting', ov.cls.includes('ovulation') && !ov.cls.includes('spotting'), JSON.stringify(ov));
+    ok('calendar legend explains spotting', /Spotting/.test(await page.textContent('.legend')));
+    await page.click('[data-date="2026-12-15"]');
+    await page.waitForTimeout(150);
+    ok('the day card for a spotting day says spotting', /spotting/i.test(await page.locator('.card', { hasText: '15 Dec' }).last().innerText().catch(() => '')), await text(page).then((t) => t.slice(-200)));
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await fresh(browser, { data: S.loggedAfterPeriod, hash: '#today' });
+    const t = await text(page);
+    ok('period ended yesterday but today is already logged: no "Still on your period?"', !/Still on your period/i.test(t) && (await page.isVisible('text=Edit today\'s log')), t.slice(0, 300));
+    await page.click('text=Edit today\'s log');
+    await page.waitForSelector('.sheet');
+    ok('"Edit today\'s log" opens today in the Log pop-up', /today|21 Dec/i.test(await page.textContent('.sheet-date')), await page.textContent('.sheet-date'));
+    await page.click('.sheet-x');
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await fresh(browser, { data: { ...S.longCycle, notes: [] }, hash: '#today' }); // day 12 of 40: "In between"
+    const before = await text(page);
+    await page.goto(URL + '#log/2026-12-21');
+    await page.waitForSelector('.sheet');
+    await page.click('.sheet-x');
+    await page.waitForTimeout(200);
+    const untouched = await text(page);
+    await page.goto(URL + '#log/2026-12-21');
+    await logSteps(page, { moods: ['Calm'] });
+    await page.goto(URL + '#today');
+    const after = await text(page);
+    ok('buddy says "Nothing to log yet" before logging, even after opening and closing Log', /Nothing to log yet/.test(before) && /Nothing to log yet/.test(untouched) && !(await stored(page)).days['2026-12-21']?.flow, untouched.slice(0, 400));
+    ok('buddy says "All logged for today" after logging', /All logged for today/.test(after), after.slice(0, 300));
+    await ctx.close();
+  }
+
   return results;
 };
