@@ -612,5 +612,70 @@ module.exports = async function journeys(browser, baseURL) {
     await ctx.close();
   }
 
+  // 17. Food agrees with Today, and the small things around it
+  {
+    // Food's phase matches the Today phase button on every day of a cycle
+    const DESC = { 'Your body is losing': 'menstrual', 'Energy is rising': 'follicular', 'Energy is at its peak': 'ovulatory', 'Your body uses a little more': 'luteal', 'Your period is on its way': 'pms', 'A good mix': 'general' };
+    const FITS = { Menstrual: ['menstrual'], Follicular: ['follicular'], Ovulatory: ['ovulatory'], Luteal: ['luteal', 'pms'], none: ['general'] };
+    const compare = async (all, start, dayNums) => {
+      const { ctx, page } = await fresh(browser, { data: all });
+      const wrong = [];
+      for (const n of dayNums) {
+        const day = new Date(Date.parse(start + 'T10:00:00Z') + (n - 1) * 86400000);
+        const key = day.toISOString().slice(0, 10);
+        await ctx.clock.setFixedTime(day);
+        await page.evaluate(([k, x]) => localStorage.setItem(k, JSON.stringify(x)), [KEY, { ...all, days: Object.fromEntries(Object.entries(all.days).filter(([k]) => k <= key)) }]);
+        await page.goto(URL + '#today');
+        await page.reload();
+        await page.waitForSelector('.screen');
+        const today = await page.evaluate(() => (document.querySelector('.phase-btn')?.textContent || '').replace(/\s*i$/, '').replace(/ phase$/, '').trim() || 'none');
+        await page.click('nav a[href="#food"]');
+        await page.waitForSelector('.food-screen');
+        const desc = await page.evaluate(() => document.querySelector('.food-screen .card p.muted.small')?.textContent || '');
+        const food = Object.entries(DESC).find(([w]) => desc.startsWith(w))?.[1] || desc.slice(0, 30);
+        if (!FITS[today].includes(food)) wrong.push(`day ${n}: Today says ${today}, Food says ${food}`);
+      }
+      await ctx.close();
+      return wrong;
+    };
+    const cyc = { ...JSON.parse(JSON.stringify(S.fertile)), notes: [], lastBackup: '2027-06-01T10:00:00.000Z', notePromptFor: 'x' };
+    let wrong = await compare(cyc, '2026-12-08', Array.from({ length: 58 }, (_, i) => i + 1));
+    ok('Food and Today agree on the phase every day of a 28-day cycle', !wrong.length, wrong.slice(0, 3).join('; '));
+    const early = JSON.parse(JSON.stringify(cyc));
+    delete early.days['2026-12-11'];
+    delete early.days['2026-12-12'];
+    wrong = await compare(early, '2026-12-08', [4, 5, 6]);
+    ok('Food and Today agree after a period that ended earlier than usual', !wrong.length, wrong.join('; '));
+  }
+  {
+    const { ctx, page } = await fresh(browser, { data: { ...S.onPeriod, notes: [] }, hash: '#today' });
+    await page.click('nav a[href="#food"]');
+    await page.waitForSelector('.food-screen');
+    await page.click('nav a[href="#log"]');
+    await page.waitForSelector('.sheet');
+    ok('Log pop-up opened from Food keeps Food underneath', await page.isVisible('.food-screen'), (await page.isVisible('.today-card')) ? 'Today shows underneath' : '');
+    await page.click('.sheet-x');
+    await page.waitForTimeout(200);
+    ok('closing it leaves her on Food', await page.isVisible('.food-screen'));
+
+    await page.fill('#food-add', 'Tea bags');
+    await page.press('#food-add', 'Enter');
+    await page.waitForTimeout(150);
+    ok('pressing Enter (Go on the keyboard) adds her own item', ((await stored(page)).food?.extras || []).some((x) => x.text === 'Tea bags'));
+    await ctx.close();
+  }
+  for (const [label, food] of [['extras not a list', { extras: 'milk' }], ['an empty extra', { extras: [null] }], ['ticks not a list', { ticked: 'x' }]]) {
+    const file = path.join(tmp, 'broken-food.json');
+    fs.writeFileSync(file, JSON.stringify({ app: 'cycle-app', ...S.typical, food }));
+    const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] }, hash: '#settings' });
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="restore"]')]);
+    await chooser.setFiles(file);
+    await page.waitForTimeout(250);
+    await page.goto(URL + '#food');
+    await page.waitForTimeout(200);
+    ok(`backup with a damaged shopping list (${label}): Food still opens`, (await page.isVisible('.food-screen')) && !page.errors.length, page.errors.join('; '));
+    await ctx.close();
+  }
+
   return results;
 };
