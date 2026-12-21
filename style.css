@@ -186,6 +186,7 @@ p { margin: 0; overflow-wrap: break-word; }
 .cal-day.fertile span { background: var(--lilac-soft); color: var(--text); }
 .cal-day.ovulation span { background: var(--purple); color: #ffffff; font-weight: 800; }
 .cal-day.predicted span { border: 2px dashed var(--pink-strong); }
+.cal-day.spotting span { background: var(--rose-soft); color: var(--rose-text); position: relative; }
 .cal-day.today span { border: 3px solid var(--text); font-weight: 800; }
 .cal-day.selected span { outline: 2px solid var(--purple); outline-offset: 2px; }
 .cal-day .has-log { position: relative; }

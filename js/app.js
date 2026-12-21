@@ -27,6 +27,7 @@ const bear = (key, size) =>
     : '';
 const BADGE = {
   drop: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5C8 1.5 3 7.2 3 10.2a5 5 0 0 0 10 0C13 7.2 8 1.5 8 1.5z" fill="#C2457A" stroke="#fff" stroke-width="1.5"/></svg>',
+  spot: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5C8 3.5 4.5 7.6 4.5 9.8a3.5 3.5 0 0 0 7 0C11.5 7.6 8 3.5 8 3.5z" fill="#E27BA3" stroke="#fff" stroke-width="1.5"/></svg>',
   sparkle: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0.8l1.7 4.9 4.9 1.7-4.9 1.7L8 14l-1.7-4.9L1.4 7.4l4.9-1.7z" fill="#F2C14E" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>',
 };
 const stickerChip = (key, label, style = '') =>
@@ -445,14 +446,15 @@ function fixStrip() {
 }
 window.addEventListener('resize', fixStrip);
 
-function buddyCard(phase) {
+function buddyCard(phase, loggedToday) {
   const hello = 'Hi there';
+  const idle = loggedToday ? 'All logged for today. Have a great day!' : 'Nothing to log yet. Have a great day!';
   const b = {
     period: ['BuddyPeriod', 'Be gentle with yourself', 'A warm hug, water and rest help.', 'var(--buddy-period)'],
     fertile: ['BuddyFertile', 'Blooming days', 'Energy is often higher this week.', 'var(--buddy-fertile)'],
     soon: ['BuddyPMS', 'Get ready', 'Pop pads and a treat in your bag.', 'var(--buddy-soon)'],
-    steady: ['BuddyHello', hello, 'Nothing to log yet. Have a great day!', 'var(--card)'],
-    none: ['BuddyHello', hello, 'Nothing to log yet. Have a great day!', 'var(--card)'],
+    steady: ['BuddyHello', hello, idle, 'var(--card)'],
+    none: ['BuddyHello', hello, idle, 'var(--card)'],
   }[phase];
   return `<div class="buddy hide-compact" style="background:${b[3]}">${bear(b[0], 96)}<div><b>${b[1]}</b><span>${b[2]}</span></div></div>`;
 }
@@ -517,6 +519,9 @@ function todayScreen() {
   let action;
   if (p.hasData && p.onPeriod) {
     action = `<button class="btn" data-action="open-log" data-date="${today}">Log today's flow</button>`;
+  } else if (p.hasData && p.maybeStillOn && data.days[today]) {
+    // She's already logged today (not as a period day), so don't ask again
+    action = `<button class="btn ghost" data-action="open-log" data-date="${today}">Edit today's log</button>`;
   } else if (p.hasData && p.maybeStillOn) {
     action = `<div class="card"><h2>Still on your period?</h2>
       <div class="btn-row"><button class="btn small" data-action="quick-period">Yes, log today</button>
@@ -579,7 +584,7 @@ function todayScreen() {
     </div>
     ${banners}
     ${main}
-    ${buddyCard(buddyPhase)}
+    ${buddyCard(buddyPhase, !!data.days[today])}
     ${action}
     <div class="hide-compact" style="display:flex;flex-direction:column;gap:10px">
       <h2 style="font-size:15px">How are you today?</h2>
@@ -610,10 +615,11 @@ function calendarScreen() {
   for (let i = 0; i < lead; i++) cells += '<span></span>';
   for (let d = 1; d <= daysIn; d++) {
     const k = addDays(first, d - 1);
-    const cls = ['cal-day', marks[k] || '', k === today ? 'today' : '', k === sel ? 'selected' : ''].join(' ');
+    const spot = data.days[k]?.flow === 'Spotting' && marks[k] !== 'period' && marks[k] !== 'ovulation';
+    const cls = ['cal-day', marks[k] || '', spot ? 'spotting' : '', k === today ? 'today' : '', k === sel ? 'selected' : ''].join(' ');
     const logged = data.days[k] && (data.days[k].symptoms?.length || data.days[k].moods?.length || data.days[k].note);
-    const label = `${longDate(k)}${marks[k] ? ', ' + ({ period: 'period', predicted: 'predicted period', fertile: 'fertile window', ovulation: 'likely ovulation' })[marks[k]] : ''}`;
-    cells += `<button class="${cls}" data-action="select-day" data-date="${k}" aria-label="${label}"><span class="${logged ? 'has-log' : ''}">${d}${marks[k] === 'period' ? `<i class="cal-badge">${BADGE.drop}</i>` : marks[k] === 'ovulation' ? `<i class="cal-badge">${BADGE.sparkle}</i>` : ''}</span></button>`;
+    const label = `${longDate(k)}${spot ? ', spotting' : ''}${marks[k] ? ', ' + ({ period: 'period', predicted: 'predicted period', fertile: 'fertile window', ovulation: 'likely ovulation' })[marks[k]] : ''}`;
+    cells += `<button class="${cls}" data-action="select-day" data-date="${k}" aria-label="${label}"><span class="${logged ? 'has-log' : ''}">${d}${marks[k] === 'period' ? `<i class="cal-badge">${BADGE.drop}</i>` : spot ? `<i class="cal-badge">${BADGE.spot}</i>` : marks[k] === 'ovulation' ? `<i class="cal-badge">${BADGE.sparkle}</i>` : ''}</span></button>`;
   }
 
   // Selected day details
@@ -625,6 +631,7 @@ function calendarScreen() {
   if (cd && sel <= today) facts.push(`Cycle day ${cd}`);
   const mk = marks[sel];
   if (mk === 'period') facts.push('period');
+  else if (entry?.flow === 'Spotting') facts.push('spotting');
   if (mk === 'predicted') facts.push('predicted period');
   if (mk === 'fertile') facts.push('fertile window');
   if (mk === 'ovulation') facts.push('likely ovulation');
@@ -639,6 +646,7 @@ function calendarScreen() {
     <div class="card" style="padding:16px 10px"><div class="cal-grid">${cells}</div></div>
     <div class="legend">
       <span><i style="background:var(--period);position:relative"><b class="cal-badge legend-badge">${BADGE.drop}</b></i>Period</span>
+      <span><i style="background:var(--rose-soft);position:relative"><b class="cal-badge legend-badge">${BADGE.spot}</b></i>Spotting</span>
       ${data.settings.fertile === false ? '' : `<span><i style="background:var(--lilac-soft)"></i>Fertile window</span><span><i style="background:var(--purple);position:relative"><b class="cal-badge legend-badge">${BADGE.sparkle}</b></i>Likely ovulation</span>`}
       <span><i style="border:2px dashed var(--pink-strong)"></i>Predicted period</span>
     </div>
