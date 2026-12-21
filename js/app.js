@@ -1,5 +1,6 @@
 import * as store from './store.js';
 import { STICKERS } from './stickers.js';
+import { EXTRAS } from './extras.js';
 import { predict, dayMarks, findPeriods, learn, todayKey, addDays, diffDays, fromKey, toKey } from './cycle.js';
 
 const app = document.getElementById('app');
@@ -12,6 +13,14 @@ const FLOWS = ['None', 'Light', 'Medium', 'Heavy'];
 // so the picture itself is hidden from screen readers.
 const sticker = (key, cls = 'sticker') =>
   STICKERS[key] ? `<span class="${cls}" aria-hidden="true">${STICKERS[key]}</span>` : '';
+const bear = (key, size) =>
+  EXTRAS[key] || STICKERS[key]
+    ? `<span class="bear" aria-hidden="true" style="width:${size}px;height:${size}px">${EXTRAS[key] || STICKERS[key]}</span>`
+    : '';
+const BADGE = {
+  drop: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5C8 1.5 3 7.2 3 10.2a5 5 0 0 0 10 0C13 7.2 8 1.5 8 1.5z" fill="#C2457A" stroke="#fff" stroke-width="1.5"/></svg>',
+  sparkle: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0.8l1.7 4.9 4.9 1.7-4.9 1.7L8 14l-1.7-4.9L1.4 7.4l4.9-1.7z" fill="#F2C14E" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>',
+};
 const stickerChip = (key, label, style = '') =>
   `<span class="chip sticker-chip" ${style ? `style="${style}"` : ''}>${sticker(key, 'chip-sticker')}${esc(label)}</span>`;
 
@@ -175,7 +184,7 @@ function giftCard() {
   const p = store.get().profile || {};
   if (!p.from && !p.msg) return '';
   return `<div class="card" style="align-items:center;text-align:center;gap:12px;padding:24px 20px">
-    <div class="heart">${icon.heart}</div>
+    ${bear('Gift', 110)}
     ${p.from ? `<p class="muted small" style="font-weight:700">A little gift from ${esc(p.from)}</p>` : ''}
     ${p.name ? `<h2 style="font-size:22px">Made just for you, ${esc(p.name)}</h2>` : ''}
     ${p.msg ? `<p class="note-text" style="font-size:17px">${esc(p.msg)}</p>` : ''}
@@ -226,7 +235,7 @@ function setupScreen() {
       </section>`;
     case 'welcome':
       return `<section class="screen" style="min-height:100vh;justify-content:center;text-align:center;align-items:center;gap:20px">
-        <div class="heart" style="width:96px;height:96px;border-radius:48px">${icon.heart}</div>
+        ${bear('Gift', 130)}
         <h1 style="font-size:32px">${s.name ? `Welcome, ${esc(s.name)}` : 'Welcome'}</h1>
         ${s.from ? `<p class="muted" style="font-weight:700">A little gift from ${esc(s.from)}, made just for you</p>` : ''}
         ${s.msg ? `<div class="card" style="width:100%"><p class="note-text" style="font-size:17px">${esc(s.msg)}</p></div>` : ''}
@@ -234,16 +243,16 @@ function setupScreen() {
         <button class="btn" style="width:100%;margin-top:12px" data-action="setup-next">Let's begin</button>
       </section>`;
     case 'last':
-      return q(`<h1>When did your last period start?</h1>`, `
+      return q(`${bear('SetupCalendar', 130)}<h1>When did your last period start?</h1>`, `
         <input type="date" id="last" aria-label="Start date of your last period" value="${s.last}" max="${todayKey()}" data-input="setup-last" style="font-size:20px;padding:16px">
         <button class="btn ghost small" data-action="setup-unsure">I don't remember</button>
         <p class="muted small">No problem if not. Just log your next period when it starts.</p>`) + nav() + '</section>';
     case 'cycle':
-      return q(`<h1>How long is your cycle, usually?</h1>`, `
+      return q(`${bear('SetupCycle', 130)}<h1>How long is your cycle, usually?</h1>`, `
         <p class="muted" style="line-height:1.5">From the first day of one period to the first day of the next. Not sure? Leave it at 28. The app learns your real pattern as you go.</p>
         ${stepper('setup-cycle', s.cycle)}`) + nav() + '</section>';
     case 'period':
-      return q(`<h1>How many days does your period usually last?</h1>`, `
+      return q(`${bear('Light', 130)}<h1>How many days does your period usually last?</h1>`, `
         <p class="muted" style="line-height:1.5">A rough guess is fine.</p>
         ${stepper('setup-period', s.period)}`) + nav("All set") + '</section>';
   }
@@ -440,7 +449,7 @@ function calendarScreen() {
     const cls = ['cal-day', marks[k] || '', k === today ? 'today' : '', k === sel ? 'selected' : ''].join(' ');
     const logged = data.days[k] && (data.days[k].symptoms?.length || data.days[k].moods?.length || data.days[k].note);
     const label = `${longDate(k)}${marks[k] ? ', ' + ({ period: 'period', predicted: 'predicted period', fertile: 'fertile window', ovulation: 'likely ovulation' })[marks[k]] : ''}`;
-    cells += `<button class="${cls}" data-action="select-day" data-date="${k}" aria-label="${label}"><span class="${logged ? 'has-log' : ''}">${d}</span></button>`;
+    cells += `<button class="${cls}" data-action="select-day" data-date="${k}" aria-label="${label}"><span class="${logged ? 'has-log' : ''}">${d}${marks[k] === 'period' ? `<i class="cal-badge">${BADGE.drop}</i>` : marks[k] === 'ovulation' ? `<i class="cal-badge">${BADGE.sparkle}</i>` : ''}</span></button>`;
   }
 
   // Selected day details
@@ -468,15 +477,15 @@ function calendarScreen() {
     </div>
     <div class="card" style="padding:16px 10px"><div class="cal-grid">${cells}</div></div>
     <div class="legend">
-      <span><i style="background:var(--period)"></i>Period</span>
-      ${data.settings.fertile === false ? '' : '<span><i style="background:var(--lilac-soft)"></i>Fertile window</span><span><i style="background:var(--purple)"></i>Likely ovulation</span>'}
+      <span><i style="background:var(--period);position:relative"><b class="cal-badge legend-badge">${BADGE.drop}</b></i>Period</span>
+      ${data.settings.fertile === false ? '' : `<span><i style="background:var(--lilac-soft)"></i>Fertile window</span><span><i style="background:var(--purple);position:relative"><b class="cal-badge legend-badge">${BADGE.sparkle}</b></i>Likely ovulation</span>`}
       <span><i style="border:2px dashed var(--pink-strong)"></i>Predicted period</span>
     </div>
     <div class="card">
       <h2>${sel === today ? 'Today, ' : ''}${shortDate(sel)}</h2>
       ${facts.length ? `<p class="muted">${facts.join(' · ')}</p>` : ''}
       ${tags.length ? `<div class="chips">${tags.join('')}</div>` : ''}
-      ${entry?.note ? `<div style="display:flex;gap:8px;align-items:flex-start">${sticker('Note', 'chip-sticker')}<p style="white-space:pre-wrap">${esc(entry.note)}</p></div>` : ''}
+      ${entry?.note ? `<div style="display:flex;gap:8px;align-items:flex-start">${sticker('Note', 'chip-sticker')}<p style="white-space:pre-wrap;min-width:0;overflow-wrap:anywhere">${esc(entry.note)}</p></div>` : ''}
       ${p.hasData && !p.onPeriod ? `<p class="muted">Next period expected around <b style="color:var(--text)">${shortDate(p.nextStart)}</b></p>` : ''}
       ${sel <= today ? `<button class="btn purple small" data-action="open-log" data-date="${sel}">${entry ? 'Edit this day' : 'Log this day'}</button>` : ''}
     </div>
@@ -583,7 +592,7 @@ function surpriseOverlay() {
   return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="note-title">
     <span class="chip pink"><span class="dot"></span>Period day logged</span>
     <div class="card">
-      <div class="heart">${icon.heart}</div>
+      ${bear('Letter', 130)}
       <h1 id="note-title" style="font-size:24px">A note from you</h1>
       <p class="muted small" style="margin-top:-8px;font-weight:600">Written ${dayMonth(n.created.slice(0, 10))}</p>
       <p class="note-text">“${esc(n.text)}”</p>
@@ -605,7 +614,7 @@ function notesScreen() {
       <button class="btn" data-action="add-note">Save for later</button>
     </div>
     <div class="card" style="flex-direction:row;align-items:center;gap:14px">
-      <div class="envelope">${icon.mail}</div>
+      ${bear('Mailbox', 76)}
       <div><h2>${plural(waiting.length, 'note')} waiting</h2><p class="muted small">Kept hidden so they're a surprise</p></div>
     </div>
     ${
@@ -640,6 +649,9 @@ function historyScreen() {
   const symCount = {};
   Object.values(data.days).forEach((d) => (d.symptoms || []).forEach((s) => (symCount[s] = (symCount[s] || 0) + 1)));
   const topSym = Object.entries(symCount).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const moodCount = {};
+  Object.values(data.days).forEach((d) => (d.moods || []).forEach((m) => (moodCount[m] = (moodCount[m] || 0) + 1)));
+  const topMood = Object.entries(moodCount).sort((a, b) => b[1] - a[1]).slice(0, 3);
 
   return `<section class="screen">
     <h1>History</h1>
@@ -652,7 +664,8 @@ function historyScreen() {
         ? 'Based on the numbers from setup until two periods have been logged.'
         : `Learned from ${plural(model.confidence, 'cycle')}${model.confidence < 3 ? ' plus your setup numbers' : ''}, with recent ones counting most.`
     }</p>
-    ${topSym.length ? `<div class="card"><h2>Most logged symptoms</h2><div class="chips">${topSym.map(([s, n]) => `<span class="chip" style="background:var(--peach);color:var(--peach-text)">${esc(s)} · ${n}</span>`).join('')}</div></div>` : ''}
+    ${topSym.length ? `<div class="card"><h2>Most logged symptoms</h2><div class="chips">${topSym.map(([s, n]) => stickerChip(s, `${s} · ${n}`, 'background:var(--peach);color:var(--peach-text)')).join('')}</div></div>` : ''}
+    ${topMood.length ? `<div class="card"><h2>Most logged moods</h2><div class="chips">${topMood.map(([s, n]) => stickerChip(s, `${s} · ${n}`)).join('')}</div></div>` : ''}
     <div class="card"><h2>Periods</h2>${rows.length ? rows.join('') : '<p class="muted">Nothing logged yet.</p>'}</div>
   </section>`;
 }
@@ -735,6 +748,7 @@ function dots(n) {
 
 function lockScreen() {
   return `<section class="screen" style="justify-content:center;align-items:center;text-align:center">
+    ${bear('NoPeek', 130)}
     <h1>Enter your PIN</h1>
     ${dots(ui.pinEntry.length)}
     <p class="muted small" role="alert" style="min-height:20px">${esc(ui.pinError)}</p>
