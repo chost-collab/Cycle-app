@@ -939,8 +939,8 @@ function foodScreen() {
 
   // What today's suggestions are based on: "Based on you being in your luteal phase (day 24), ..."
   const basis = [];
-  const phaseKey = phaseFor(p, data, fertileOn);
-  if (t.plan.phase && phaseKey) basis.push(`you being in your <b>${PHASES[phaseKey][0].toLowerCase()} (day ${p.cycleDay})</b>`);
+  const phaseKey = t.plan.phase ? phaseFor(p, data, fertileOn) : null;
+  if (phaseKey) basis.push(`you being in your <b>${PHASES[phaseKey][0].toLowerCase()} (day ${p.cycleDay})</b>`);
   if (t.logged.length) basis.push(`the ${listWords(t.logged.map(loggedWord))} you logged today`);
   if (t.patterns.length) basis.push(`the ${listWords(t.patterns.slice(0, 2).map(loggedWord))} you often get around now`);
   const ph = FOOD_PHASES[t.phase];
