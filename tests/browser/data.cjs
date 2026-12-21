@@ -89,6 +89,22 @@ S.missedOne = (() => {
   return d;
 })();
 
+// Long 40-day cycles: ovulation sits near the end of the cycle strip
+S.longCycle = (() => {
+  const d = base();
+  d.settings.cycleLength = 40;
+  d.days = periods(chain('2026-08-12', [40, 40, 40]));
+  return d;
+})();
+
+// Short 21-day cycles: ovulation sits close to the period at the start of the strip
+S.shortCycle = (() => {
+  const d = base();
+  d.settings.cycleLength = 21;
+  d.days = periods(chain('2026-11-02', [21, 21]), 4);
+  return d;
+})();
+
 // Lots of data, long text everywhere
 S.longText = (() => {
   const d = base();

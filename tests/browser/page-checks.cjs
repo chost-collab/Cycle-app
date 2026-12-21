@@ -12,6 +12,19 @@ module.exports = function pageChecks() {
     const t = (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 30);
     return t ? `${s} "${t}"` : s;
   };
+  // The part of an element actually on show: cut down by any scrolling box it sits in
+  const shown = (el) => {
+    const r = el.getBoundingClientRect();
+    let { left, top, right, bottom } = r;
+    for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+      const c = e.getBoundingClientRect();
+      left = Math.max(left, c.left); top = Math.max(top, c.top);
+      right = Math.min(right, c.right); bottom = Math.min(bottom, c.bottom);
+    }
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
+  };
   const visible = (el) => {
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden') return false;
@@ -39,7 +52,7 @@ module.exports = function pageChecks() {
   }
 
   // Containers whose content is wider than they are (e.g. a long word in a note)
-  for (const el of all.filter((e) => e.matches('.card, .banner, .screen, .stat, .tiles, .quick, .chips'))) {
+  for (const el of all.filter((e) => e.matches('.card, .banner, .screen, .stat, .tiles, .quick, .chips, .buddy, .sheet, .sheet-body'))) {
     const cs = getComputedStyle(el);
     if (cs.overflowX !== 'visible') continue;
     if (el.scrollWidth > el.clientWidth + 2) fail.push(`content wider than its box: ${name(el)} (${el.scrollWidth}px in ${el.clientWidth}px)`);
@@ -77,16 +90,41 @@ module.exports = function pageChecks() {
   }
   if (split.size) fail.push(`word broken across lines: ${[...split].slice(0, 5).join(', ')}`);
 
+  const layer = (el) => (el.closest('.overlay') ? 'overlay' : el.closest('.sheet') ? 'sheet' : el.closest('nav.tabs') ? 'nav' : 'page');
+  // Bits of text drawn on top of each other (e.g. labels under the cycle strip)
+  const texts = all.filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && !el.closest('.overlay'));
+  const textBox = (el) => {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    const t = r.getBoundingClientRect();
+    const v = shown(el);
+    const left = Math.max(t.left, v.left), top = Math.max(t.top, v.top), right = Math.min(t.right, v.right), bottom = Math.min(t.bottom, v.bottom);
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
+  };
+  const boxes = texts.map(textBox);
+  for (let i = 0; i < texts.length; i++) {
+    for (let j = i + 1; j < texts.length; j++) {
+      if (texts[i].contains(texts[j]) || texts[j].contains(texts[i]) || layer(texts[i]) !== layer(texts[j])) continue;
+      const a = boxes[i];
+      const b = boxes[j];
+      if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0) continue;
+      const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      // allow a little line-box slack; real collisions overlap well into the letters
+      if (w > 2 && h > Math.min(a.height, b.height) * 0.35) fail.push(`text overlaps text: ${name(texts[i])} and ${name(texts[j])}`);
+    }
+  }
+
   // Buttons and links on top of each other (same layer only)
   const taps = all.filter((el) => el.matches('button, a, input, select, textarea'));
-  const layer = (el) => (el.closest('.overlay') ? 'overlay' : el.closest('nav.tabs') ? 'nav' : 'page');
   for (let i = 0; i < taps.length; i++) {
     for (let j = i + 1; j < taps.length; j++) {
       const a = taps[i];
       const b = taps[j];
       if (a.contains(b) || b.contains(a) || layer(a) !== layer(b)) continue;
-      const ra = a.getBoundingClientRect();
-      const rb = b.getBoundingClientRect();
+      const ra = shown(a);
+      const rb = shown(b);
+      if (ra.width <= 0 || ra.height <= 0 || rb.width <= 0 || rb.height <= 0) continue;
       const w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
       const h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
       if (w > 1 && h > 1) fail.push(`buttons overlap: ${name(a)} and ${name(b)}`);
@@ -126,9 +164,23 @@ module.exports = function pageChecks() {
     ov.scrollTop = saved;
   }
 
+  // The Log pop-up (bottom sheet): its top, question and Back/Next must be on screen,
+  // and anything that doesn't fit must scroll inside it
+  const sheet = document.querySelector('.sheet');
+  if (sheet) {
+    const sr = sheet.getBoundingClientRect();
+    if (sr.top < -1) fail.push(`Log pop-up is taller than the screen (top at ${Math.round(sr.top)}px)`);
+    for (const el of sheet.querySelectorAll('.sheet-x, #sheet-q, .sheet-nav button')) {
+      const r = el.getBoundingClientRect();
+      if (r.top < -1 || r.bottom > vh + 1) fail.push(`off screen in the Log pop-up: ${name(el)} (${Math.round(r.top)} to ${Math.round(r.bottom)} of ${vh})`);
+    }
+    const body = sheet.querySelector('.sheet-body');
+    if (body && body.scrollHeight > body.clientHeight + 2 && !/auto|scroll/.test(getComputedStyle(body).overflowY)) fail.push("Log pop-up content is cut off and can't scroll");
+  }
+
   // The last thing on a screen must not stay hidden behind the tab bar
   const navEl = document.querySelector('nav.tabs');
-  if (navEl && visible(navEl)) {
+  if (navEl && visible(navEl) && !sheet) {
     const nr = navEl.getBoundingClientRect();
     const screen = document.querySelector('.screen');
     const lastKid = screen && [...screen.children].filter(visible).pop();

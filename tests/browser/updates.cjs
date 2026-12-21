@@ -3,6 +3,8 @@
 // here means editing that copy.
 const fs = require('fs');
 const path = require('path');
+// The Today screen's main card (the newer layout) or the older cycle ring
+const TODAY = '.today-card, .ring';
 
 module.exports = async function updates(browser, baseURL, site) {
   const results = [];
@@ -42,7 +44,7 @@ module.exports = async function updates(browser, baseURL, site) {
   ok('first open: gift link details are not left in the address bar', !(await page.evaluate(() => location.search)));
   await page.click('[data-action="setup-next"]');
   await page.click('[data-action="setup-next"]');
-  await page.waitForSelector('.ring');
+  await page.waitForSelector(TODAY);
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 }).catch(() => {});
   ok('offline copy is ready after the first open', await page.evaluate(() => !!navigator.serviceWorker.controller));
@@ -50,7 +52,7 @@ module.exports = async function updates(browser, baseURL, site) {
   // Offline
   await ctx.setOffline(true);
   await page.reload();
-  ok('offline: the app opens on Today', await page.waitForSelector('.ring', { timeout: 5000 }).then(() => true, () => false));
+  ok('offline: the app opens on Today', await page.waitForSelector(TODAY, { timeout: 5000 }).then(() => true, () => false));
   const p2 = await ctx.newPage();
   await p2.goto(baseURL + '?name=Sam#calendar').catch(() => {});
   ok('offline: opening the gift link again still works', await p2.waitForSelector('.cal-grid', { timeout: 5000 }).then(() => true, () => false));

@@ -5,6 +5,8 @@ const path = require('path');
 const { S } = require('./data.cjs');
 
 let URL = '';
+// The Today screen's main card (the newer layout) or the older cycle ring
+const TODAY = '.today-card, .ring';
 const KEY = 'cycle-app-data-v1';
 const results = [];
 const ok = (name, cond, detail = '') => results.push({ name, pass: !!cond, detail });
@@ -24,6 +26,24 @@ async function fresh(browser, { data, time = '2026-12-21T10:00:00Z', w = 412, h 
   await page.waitForSelector('.screen');
   return { ctx, page };
 }
+// The Log pop-up: answer each of the 4 steps (anything left out is skipped), then Save
+async function logSteps(page, { flow, symptoms = [], moods = [], extras = [], note } = {}) {
+  await page.waitForSelector('.sheet');
+  if (flow) await page.click(`.sheet [data-kind="flow"][data-v="${flow}"]`);
+  await page.click('[data-action="sheet-next"]');
+  for (const x of symptoms) await page.click(`.sheet [data-kind="sym"][data-v="${x}"]`);
+  await page.click('[data-action="sheet-next"]');
+  for (const x of moods) await page.click(`.sheet [data-kind="mood"][data-v="${x}"]`);
+  await page.click('[data-action="sheet-next"]');
+  for (const x of extras) await page.click(`.sheet [data-kind="extra"][data-v="${x}"]`);
+  if (note !== undefined) {
+    if (!(await page.$('#note'))) await page.click('[data-action="sheet-note"]');
+    await page.fill('#note', note);
+  }
+  await page.click('[data-action="sheet-next"]'); // Save
+  await page.waitForTimeout(150);
+}
+const sheetStep = (page) => page.getAttribute('.sheet-dots', 'aria-label').catch(() => null);
 const stored = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
 const text = (page) => page.locator('#app').innerText();
 
@@ -60,13 +80,13 @@ module.exports = async function journeys(browser, baseURL) {
     ok('Back keeps her answer (cycle still 29)', t.includes('29'), t.slice(0, 200));
     await page.click('[data-action="setup-next"]');
     await page.click('[data-action="setup-next"]');
-    await page.waitForSelector('.ring');
+    await page.waitForSelector(TODAY);
     const d = await stored(page);
     const periodDays = Object.keys(d.days).filter((k) => d.days[k].period).sort();
     ok('setup saves 4 estimated period days from 10 Dec', periodDays.join() === '2026-12-10,2026-12-11,2026-12-12,2026-12-13', periodDays.join());
     ok('setup saves cycle 29 / period 4', d.settings.cycleLength === 29 && d.settings.periodLength === 4);
     t = await text(page);
-    ok('Today greets by name and shows cycle day 12', t.includes('Sam') && /Cycle day\s*12/.test(t), t.slice(0, 200));
+    ok('Today greets by name and shows day 12 of the cycle', t.includes('Sam') && /Day\s*12\b/.test(t), t.slice(0, 200));
     ok('no script errors (setup)', !page.errors.length, page.errors.join());
     await ctx.close();
   }
@@ -124,62 +144,85 @@ module.exports = async function journeys(browser, baseURL) {
     await ctx.close();
   }
 
-  // 5. Log screen: flow + symptoms + note, then unset period
+  // 5. Log pop-up: all four steps, then change it, then the ways of closing
   {
-    const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] }, hash: '#log/2026-12-21' });
-    await page.click('[data-kind="flow"][data-v="Heavy"]');
-    await page.click('[data-kind="sym"][data-v="Cramps"]');
-    await page.click('[data-kind="mood"][data-v="Calm"]');
-    await page.fill('#note', 'hot water bottle');
-    await page.locator('[data-action="save-log"]').first().click();
+    const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] } });
+    await page.goto(URL + '#log/2026-12-21');
+    await logSteps(page, { flow: 'Heavy', symptoms: ['Cramps'], moods: ['Calm'], extras: ['SocialAlone', 'WorkoutRest'], note: 'hot water bottle' });
     let d = await stored(page);
     const e = d.days['2026-12-21'];
-    ok('log saves flow, symptom, mood and note', e && e.period && e.flow === 'Heavy' && e.symptoms[0] === 'Cramps' && e.moods[0] === 'Calm' && e.note === 'hot water bottle', JSON.stringify(e));
-    ok('after save, goes to Today', (await page.evaluate(() => location.hash)) === '#today');
+    ok('Log pop-up saves bleeding, symptom, mood, extras and note', e && e.period && e.flow === 'Heavy' && e.symptoms[0] === 'Cramps' && e.moods[0] === 'Calm' && e.social === 'SocialAlone' && e.workout === 'WorkoutRest' && e.note === 'hot water bottle', JSON.stringify(e));
+    ok('after Save, the pop-up closes on Today', !(await page.isVisible('.sheet')) && ['', '#today'].includes(await page.evaluate(() => location.hash)) && (await page.isVisible(TODAY)), await page.evaluate(() => location.hash));
+    const chips = (await page.locator('.sticker-chip').allInnerTexts()).join('|');
+    ok('Today shows the logged answers as sticker chips', chips.includes('Cramps') && chips.includes('Calm') && chips.includes('Me time'), chips);
     await page.goto(URL + '#log/2026-12-21');
-    await page.click('[data-kind="flow"][data-v="None"]');
-    await page.locator('[data-action="save-log"]').first().click();
+    await page.click('.sheet [data-kind="flow"][data-v="None"]');
+    await page.click('.sheet-x');
+    await page.waitForTimeout(150);
     d = await stored(page);
-    ok('setting flow to None keeps symptoms but removes period', d.days['2026-12-21'] && !d.days['2026-12-21'].period && d.days['2026-12-21'].symptoms.length === 1, JSON.stringify(d.days['2026-12-21']));
-    // Note typed but navigating away without saving
+    ok('closing with X saves the change (None keeps symptoms, no longer a period day)', d.days['2026-12-21'] && !d.days['2026-12-21'].period && d.days['2026-12-21'].symptoms.length === 1, JSON.stringify(d.days['2026-12-21']));
+    await page.goto(URL + '#log/2026-12-21');
+    await page.click('.sheet [data-kind="flow"][data-v="Spotting"]');
+    await page.click('.sheet-dim', { position: { x: 20, y: 20 } });
+    await page.waitForTimeout(150);
+    d = await stored(page);
+    ok('tapping outside saves; Spotting is not a period day', d.days['2026-12-21']?.flow === 'Spotting' && !d.days['2026-12-21'].period, JSON.stringify(d.days['2026-12-21']));
     await page.goto(URL + '#log/2026-12-20');
-    await page.fill('#note', 'unsaved');
-    await page.click('nav a[href="#today"]');
+    await page.click('.sheet [data-kind="flow"][data-v="Light"]');
+    await page.goBack();
+    await page.waitForTimeout(150);
     d = await stored(page);
-    ok('leaving the log screen without Save does not save', !(d.days['2026-12-20'] && d.days['2026-12-20'].note === 'unsaved'));
+    ok('phone Back closes the pop-up and saves', !(await page.isVisible('.sheet')) && d.days['2026-12-20']?.flow === 'Light', JSON.stringify(d.days['2026-12-20']));
+    await page.goto(URL + '#log/2026-12-19');
+    await page.click('.sheet [data-kind="flow"][data-v="Heavy"]');
+    await page.click('[data-action="sheet-back"]'); // "Skip all" on step 1
+    await page.waitForTimeout(150);
+    d = await stored(page);
+    ok('Skip all closes without saving', !(await page.isVisible('.sheet')) && !d.days['2026-12-19'], JSON.stringify(d.days['2026-12-19']));
+    await page.goto(URL + '#log/2026-12-21');
+    await page.click('[data-action="sheet-next"]');
+    await page.click('[data-action="sheet-back"]');
+    ok('Back goes to the previous step', (await sheetStep(page)) === 'Step 1 of 4', await sheetStep(page));
+    await page.click('.sheet-x');
     await ctx.close();
   }
 
-  // 5b. Today quick buttons jump to their part of the Log screen; logged items show as sticker chips
+  // 5a. Old logs with Spotting as a symptom move it to bleeding
+  {
+    const old = JSON.parse(JSON.stringify(S.typical));
+    old.days['2026-12-15'] = { period: false, flow: null, symptoms: ['Spotting', 'Cramps'], moods: [], note: '' };
+    old.days['2026-11-25'] = { ...old.days['2026-11-25'], symptoms: ['Spotting'] };
+    const { ctx, page } = await fresh(browser, { data: old });
+    const d = await stored(page);
+    const a = d.days['2026-12-15'];
+    const b = d.days['2026-11-25'];
+    ok('old Spotting symptom becomes Spotting bleeding', a.flow === 'Spotting' && !a.symptoms.includes('Spotting') && a.symptoms.includes('Cramps') && !a.period, JSON.stringify(a));
+    ok('old Spotting on a period day keeps the period flow', b.period && b.flow !== 'Spotting' && !b.symptoms.includes('Spotting'), JSON.stringify(b));
+    await ctx.close();
+  }
+
+  // 5b. Today quick buttons open the Log pop-up on their own step
   {
     const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] }, w: 360, h: 740 });
-    for (const [label, sec] of [['Symptoms', 'sec-sym'], ['Mood', 'sec-mood'], ['Note', 'sec-note']]) {
+    for (const [label, step] of [['Flow', 1], ['Symptoms', 2], ['Mood', 3], ['Note', 4]]) {
       await page.goto(URL + '#today');
       await page.locator('.quick button', { hasText: label }).click();
-      await page.waitForTimeout(300);
-      const [top, room] = await page.evaluate((id) => [Math.round(document.getElementById(id).getBoundingClientRect().top), innerHeight - 72 - 100], sec);
-      ok(`Today "${label}" button opens Log with ${label} in view`, top >= -2 && top < room, `section top at ${top}px, visible area ends ${room}px`);
+      await page.waitForSelector('.sheet');
+      ok(`Today "${label}" button opens the Log pop-up at step ${step}`, (await sheetStep(page)) === `Step ${step} of 4`, await sheetStep(page));
+      if (label === 'Note') ok('Note opens with the note box ready to type in', await page.evaluate(() => document.activeElement?.id === 'note'));
+      await page.click('.sheet-x');
+      await page.waitForTimeout(100);
     }
-    await page.goto(URL + '#log/2026-12-21');
-    await page.click('[data-kind="sym"][data-v="Cramps"]');
-    await page.click('[data-kind="mood"][data-v="Happy"]');
-    await page.locator('[data-action="save-log"]').first().click();
-    await page.waitForTimeout(200);
-    const chips = await page.locator('.sticker-chip').allInnerTexts();
-    ok('Today shows what was logged as sticker chips', chips.join('|').includes('Cramps') && chips.join('|').includes('Happy'), chips.join('|'));
-    const svgs = await page.locator('.sticker-chip svg').count();
-    ok('each chip has its sticker', svgs === chips.length, `${svgs} stickers for ${chips.length} chips`);
     await ctx.close();
   }
 
-  // 6. Log screen for a future date falls back to today; bad date too
+  // 6. Log pop-up for a future date, or a nonsense date, falls back to today
   {
     const { ctx, page } = await fresh(browser, { data: S.typical, hash: '#log/2027-02-01' });
-    let t = await text(page);
-    ok('future log date falls back to today', t.includes('Log today'), t.slice(0, 100));
+    ok('future log date falls back to today', (await page.locator('.sheet-date').innerText().catch(() => '')) === 'Today');
+    await page.click('.sheet-x');
     await page.goto(URL + '#log/banana');
-    t = await text(page);
-    ok('nonsense log date falls back to today', t.includes('Log today'), t.slice(0, 100));
+    ok('nonsense log date falls back to today', (await page.locator('.sheet-date').innerText().catch(() => '')) === 'Today');
     await ctx.close();
   }
 
@@ -198,6 +241,11 @@ module.exports = async function journeys(browser, baseURL) {
     await page.click('[data-date="2026-11-24"]');
     t = await text(page);
     ok('selecting 24 Nov shows "period" and Edit', t.includes('period') && t.includes('Edit this day'), t.slice(-300));
+    await page.click('[data-action="open-log"]');
+    await page.waitForSelector('.sheet');
+    const q = await page.locator('#sheet-q').innerText();
+    ok('Edit this day opens the Log pop-up over the Calendar, asking about that day', q.includes('that day') && (await page.isVisible('.cal-grid')), q);
+    await page.click('.sheet-x');
     // future day has no log button
     await page.click('[data-action="month"][data-v="1"]');
     await page.click('[data-date="2026-12-28"]');
@@ -222,7 +270,7 @@ module.exports = async function journeys(browser, baseURL) {
     await page.click('[data-action="close-surprise"]');
     // log again same period via log screen: should not show again
     await page.goto(URL + '#log/2026-12-21');
-    await page.locator('[data-action="save-log"]').first().click();
+    await logSteps(page, { flow: 'Heavy' });
     ok('no second surprise in the same period', !(await page.isVisible('.overlay')));
     d = await stored(page);
     ok('note marked opened', !!d.notes[0].openedAt);
@@ -353,7 +401,7 @@ module.exports = async function journeys(browser, baseURL) {
     const b = await fresh(browser);
     const [chooser] = await Promise.all([b.page.waitForEvent('filechooser'), b.page.click('[data-action="restore"]')]);
     await chooser.setFiles(file);
-    await b.page.waitForSelector('.ring');
+    await b.page.waitForSelector(TODAY);
     const after = await stored(b.page);
     ok('restore on a fresh phone brings back every day and note', JSON.stringify(after.days) === JSON.stringify(before.days) && after.notes.length === before.notes.length);
     ok('restore keeps settings and name', after.settings.cycleLength === before.settings.cycleLength && after.profile.name === before.profile.name);
@@ -380,7 +428,7 @@ module.exports = async function journeys(browser, baseURL) {
       const toast = await x.page.locator('.toast').innerText().catch(() => '');
       const still = await stored(x.page);
       let usable = true;
-      try { await x.page.goto(URL + '#today'); await x.page.waitForSelector('.ring', { timeout: 2000 }); } catch { usable = false; }
+      try { await x.page.goto(URL + '#today'); await x.page.waitForSelector(TODAY, { timeout: 2000 }); } catch { usable = false; }
       ok(`restoring ${label}: friendly message, data untouched, app still works`, !!toast && JSON.stringify(still.days) === JSON.stringify(S.typical.days) && usable && !x.page.errors.length, `toast="${toast}" errors=${x.page.errors.join('; ')} usable=${usable}`);
       await x.ctx.close();
     }
@@ -421,15 +469,18 @@ module.exports = async function journeys(browser, baseURL) {
     await ctx.close();
   }
 
-  // 14. Day changes while the app stays open on Calendar / Log
+  // 14. Log pop-up left open past midnight still saves to the day it showed
   {
     const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] }, time: '2026-12-21T23:59:00Z', hash: '#log' });
+    await page.waitForSelector('.sheet');
     await ctx.clock.setSystemTime(new Date('2026-12-22T00:01:00Z'));
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await page.click('[data-kind="flow"][data-v="Light"]');
-    await page.locator('[data-action="save-log"]').first().click();
+    await page.click('.sheet [data-kind="flow"][data-v="Light"]');
+    ok('the choice still shows as picked after midnight', (await page.getAttribute('.sheet [data-kind="flow"][data-v="Light"]', 'aria-pressed')) === 'true');
+    await page.click('.sheet-x');
+    await page.waitForTimeout(150);
     const d = await stored(page);
-    ok('log screen left open past midnight: saves to the day shown on screen (21 Dec)', d.days['2026-12-21']?.period && !d.days['2026-12-22'], Object.keys(d.days).filter((k) => k > '2026-12-19').join());
+    ok('Log pop-up left open past midnight saves to the day it showed (21 Dec)', d.days['2026-12-21']?.period && !d.days['2026-12-22'], Object.keys(d.days).filter((k) => k > '2026-12-19').join());
     await ctx.close();
   }
 
