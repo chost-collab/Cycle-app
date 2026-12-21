@@ -178,7 +178,6 @@ test('learn: with one or two cycles the range is at least 2 days', () => {
 
 test(
   'learn: with two very different cycles, the range still stays within a week',
-  { todo: 'QA report M6: the 7-day cap only applies from 3 cycles; [16, 60] gives a range of about ±31 days' },
   () => {
     for (const cycles of [[22, 34], [16, 60], [25, 45]]) {
       const m = learn(logPeriods(starts('2026-01-01', cycles)), settings());
@@ -186,6 +185,17 @@ test(
     }
   }
 );
+
+test('learn: a missed log among many cycles is left out too', () => {
+  const m = learn(logPeriods(starts('2026-01-01', [28, 29, 28, 57, 28])), settings());
+  assert.equal(m.cycleLength, 28);
+  assert.ok(!m.cycles.slice(-6).every((c) => c < 50), 'the 57-day gap is still listed in cycles for History');
+});
+
+test('learn: genuinely long cycles are learned once there are 3, even if setup said 28', () => {
+  const m = learn(logPeriods(starts('2026-01-01', [47, 48, 46])), settings(28));
+  assert.equal(m.cycleLength, 47);
+});
 
 test('learn: period length comes from her logged periods', () => {
   const m = learn(logPeriods(starts('2026-01-01', [28, 28, 28]), 4), settings(28, 6));
@@ -199,7 +209,6 @@ test('learn: one-day logs (only "period started" tapped) do not shrink the perio
 
 test(
   'learn: one forgotten period (a gap about twice her cycle) should not double the average',
-  { todo: 'QA report M1: a 56-day gap is averaged in today, giving 42' },
   () => {
     const m = learn(logPeriods(starts('2026-08-01', [28, 28, 56])), settings());
     assert.ok(m.cycleLength <= 30, `cycleLength ${m.cycleLength}`);
@@ -381,7 +390,7 @@ test('many histories: results always hang together', () => {
     const ctx = JSON.stringify({ cycles, plen, today, set });
     assert.equal(p.hasData, true, ctx);
     assert.ok(p.cycleLength >= 15 && p.cycleLength <= 60, ctx);
-    assert.ok(p.spread >= 1, ctx);
+    assert.ok(p.spread >= 1 && p.spread <= 7, ctx);
     assert.ok(p.rangeStart <= p.nextStart && p.nextStart <= p.rangeEnd, ctx);
     assert.ok(p.fertileStart < p.ovulation && p.ovulation < p.fertileEnd, ctx);
     assert.equal(diffDays(p.ovulation, p.nextStart), 14, ctx);
