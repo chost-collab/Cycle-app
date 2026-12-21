@@ -517,11 +517,11 @@ function todayScreen() {
 
   // Main action
   let action;
-  if (p.hasData && p.onPeriod) {
-    action = `<button class="btn" data-action="open-log" data-date="${today}">Log today's flow</button>`;
-  } else if (p.hasData && p.maybeStillOn && data.days[today]) {
-    // She's already logged today (not as a period day), so don't ask again
+  if (p.hasData && data.days[today] && (p.onPeriod || p.maybeStillOn)) {
+    // Today is already logged, so offer to change it rather than log it again
     action = `<button class="btn ghost" data-action="open-log" data-date="${today}">Edit today's log</button>`;
+  } else if (p.hasData && p.onPeriod) {
+    action = `<button class="btn" data-action="open-log" data-date="${today}">Log today's flow</button>`;
   } else if (p.hasData && p.maybeStillOn) {
     action = `<div class="card"><h2>Still on your period?</h2>
       <div class="btn-row"><button class="btn small" data-action="quick-period">Yes, log today</button>
