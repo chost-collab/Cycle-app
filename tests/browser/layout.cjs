@@ -61,6 +61,12 @@ const screens = [
   ['longCycle', 'phase pop-up: follicular', '#today', ['?phase-info']],
   ['fertile', 'phase pop-up: ovulatory', '#today', ['?phase-info']],
   ['typical', 'phase pop-up: luteal', '#today', ['?phase-info']],
+  ['typical', 'food', '#food'],
+  ['onPeriod', 'food on period', '#food'],
+  ['fertile', 'food fertile', '#food'],
+  ['late', 'food late', '#food'],
+  ['foodEmpty', 'food with nothing logged', '#food'],
+  ['foodBusy', 'food, ticks and long extras', '#food'],
 ];
 
 module.exports = async function layout(browser, baseURL, outDir) {

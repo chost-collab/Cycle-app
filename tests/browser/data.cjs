@@ -144,4 +144,22 @@ S.surprise = (() => {
   return d;
 })();
 
+// Set up, but no period logged yet
+S.foodEmpty = base();
+
+// Food: items ticked, long own items, 7-day list
+S.foodBusy = (() => {
+  const d = JSON.parse(JSON.stringify(S.onPeriod));
+  d.setupDone = true;
+  d.food = {
+    days: 7,
+    ticked: { oranges: '2026-12-20', strawberries: '2026-12-21', kiwi: '2026-12-21' },
+    extras: [
+      { id: 'x1', text: 'Hot water bottle refill and the extra-soft tissues with balm', done: false },
+      { id: 'x2', text: 'Supercalifragilisticexpialidociousbiscuits', done: true },
+    ],
+  };
+  return d;
+})();
+
 module.exports = { S, addDays, chain, periods };
