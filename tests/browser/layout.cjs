@@ -14,6 +14,8 @@ for (const z of [1, 1.3]) setups.push({ name: `390px phone, ${Math.round(z * 100
 for (const z of [1, 1.15, 1.3]) setups.push({ name: `cover screen, ${Math.round(z * 100)}% text`, w: 300 / z, h: 312 / z });
 
 // [data, label, address, buttons to tap first]
+// A button name starting with "?" is optional: if it isn't shown at this size
+// (for example the phase button, hidden on the cover screen), the screen is skipped.
 const screens = [
   ['fresh', 'setup: gift form', ''],
   ['freshGift', 'setup: welcome', ''],
@@ -55,12 +57,17 @@ const screens = [
   ['nudge', 'today with backup reminder', '#today'],
   ['pin', 'PIN lock', '#today'],
   ['surprise', 'note from you pop-up', '#today'],
+  ['onPeriod', 'phase pop-up: menstrual', '#today', ['?phase-info']],
+  ['longCycle', 'phase pop-up: follicular', '#today', ['?phase-info']],
+  ['fertile', 'phase pop-up: ovulatory', '#today', ['?phase-info']],
+  ['typical', 'phase pop-up: luteal', '#today', ['?phase-info']],
 ];
 
 module.exports = async function layout(browser, baseURL, outDir) {
   const failures = [];
   const warnings = new Set();
   let checked = 0;
+  let skipped = 0;
   for (const s of setups) {
     for (const theme of ['light', 'dark']) {
       for (const [data, label, hash, taps] of screens) {
@@ -84,7 +91,13 @@ module.exports = async function layout(browser, baseURL, outDir) {
           await page.goto(baseURL + hash);
           await page.reload();
           await page.waitForSelector('.screen');
-          for (const a of taps || []) await page.click(`[data-action="${a}"]`, { timeout: 5000 });
+          let hidden = false;
+          for (const a of taps || []) {
+            const sel = `[data-action="${a.replace(/^\?/, '')}"]`;
+            if (a.startsWith('?') && !(await page.isVisible(sel))) { hidden = true; break; }
+            await page.click(sel, { timeout: 5000 });
+          }
+          if (hidden) { skipped++; await ctx.close(); continue; }
           if (data === 'surprise') {
             await page.evaluate(() => (Math.random = () => 0));
             await page.click('[data-action="quick-period"]', { timeout: 5000 });
@@ -111,5 +124,5 @@ module.exports = async function layout(browser, baseURL, outDir) {
       }
     }
   }
-  return { checked, failures, warnings: [...warnings] };
+  return { checked, skipped, failures, warnings: [...warnings] };
 };

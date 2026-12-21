@@ -53,8 +53,8 @@ function copySite() {
 
   if (!only || only === 'layout') {
     const t = Date.now();
-    const { checked, failures, warnings } = await require('./layout.cjs')(browser, app.url, OUT);
-    console.log(`\n== Layout: ${checked} screens checked in ${Math.round((Date.now() - t) / 1000)}s, ${failures.length} with problems`);
+    const { checked, skipped, failures, warnings } = await require('./layout.cjs')(browser, app.url, OUT);
+    console.log(`\n== Layout: ${checked} screens checked in ${Math.round((Date.now() - t) / 1000)}s, ${failures.length} with problems${skipped ? ` (${skipped} not shown at that size)` : ''}`);
     // Group the same problem seen on many setups
     const grouped = {};
     for (const f of failures) for (const p of f.problems) (grouped[`${f.where.split(' | ')[0]}: ${p}`] ||= []).push(f.where.split(' | ').slice(1).join(', '));

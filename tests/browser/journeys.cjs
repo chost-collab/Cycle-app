@@ -484,5 +484,92 @@ module.exports = async function journeys(browser, baseURL) {
     await ctx.close();
   }
 
+  // 15. Phase button on Today: right phase each day of a cycle, and its info pop-up
+  {
+    const ORDER = ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'];
+    let ovDay = 0; // likely ovulation day, read from the strip while the fertile window is on
+    const walk = async (fertileOn) => {
+      const all = JSON.parse(JSON.stringify(S.fertile)); // periods start 18 Aug, 15 Sep, 13 Oct, 10 Nov, 8 Dec
+      all.settings.fertile = fertileOn;
+      all.notes = [];
+      all.lastBackup = '2027-03-01T10:00:00.000Z';
+      const { ctx, page } = await fresh(browser, { data: all });
+      const seen = [];
+      const wrong = [];
+      for (let d = 1; d <= 57; d++) {
+        const day = new Date(Date.UTC(2026, 11, 8 + d - 1, 10));
+        const key = day.toISOString().slice(0, 10);
+        const data = { ...all, days: Object.fromEntries(Object.entries(all.days).filter(([k]) => k <= key)) };
+        await ctx.clock.setFixedTime(day);
+        await page.evaluate(([k, x]) => localStorage.setItem(k, JSON.stringify(x)), [KEY, data]);
+        await page.goto(URL + '#today');
+        await page.reload();
+        await page.waitForSelector('.screen');
+        const shown = await page.evaluate(() => ({
+          phase: document.querySelector('.phase-btn')?.textContent.replace(/\s*i$/, '').replace(/ phase$/, '') || null,
+          strip: document.querySelector('[aria-label^="Cycle strip"]')?.getAttribute('aria-label') || '',
+          period: !!document.querySelector('[data-action="period-ended"]') || /On your period/.test(document.querySelector('.today-card .pill')?.textContent || ''),
+        }));
+        const today = +(shown.strip.match(/today is day (\d+)/) || [])[1];
+        const ov = fertileOn ? +(shown.strip.match(/likely ovulation day (\d+)/) || [])[1] : ovDay;
+        if (fertileOn && d === 14) ovDay = ov;
+        seen.push(shown.phase);
+        if (today !== d && d <= 56) wrong.push(`day ${d}: strip says today is day ${today}`);
+        let want;
+        if (d > 56) want = null;
+        else if (d <= 5) want = 'Menstrual';
+        else if (fertileOn && Math.abs(d - ov) <= 1) want = 'Ovulatory';
+        else want = d <= ov ? 'Follicular' : 'Luteal';
+        if (shown.phase !== want) wrong.push(`day ${d} (ovulation day ${ov}): shows ${shown.phase}, expected ${want}`);
+      }
+      const order = seen.filter(Boolean).map((x) => ORDER.indexOf(x));
+      const forwards = order.every((x, i) => i === 0 || x >= order[i - 1]);
+      await ctx.close();
+      return { seen, wrong, forwards };
+    };
+    let r = await walk(true);
+    ok('phase on each day of a 28-day cycle: Menstrual, Follicular, Ovulatory (3 days around ovulation), Luteal', !r.wrong.length, r.wrong.slice(0, 4).join('; '));
+    ok('phase only ever moves forwards through the cycle', r.forwards, r.seen.join(','));
+    ok('Ovulatory shows on exactly 3 days', r.seen.filter((x) => x === 'Ovulatory').length === 3, r.seen.join(','));
+    ok('no phase shown once the cycle is over twice its usual length', r.seen[56] === null && r.seen[55] === 'Luteal', `day 56: ${r.seen[55]}, day 57: ${r.seen[56]}`);
+    r = await walk(false);
+    ok('fertile window turned off: never says Ovulatory', !r.seen.includes('Ovulatory') && !r.wrong.length, r.wrong.slice(0, 3).join('; ') || r.seen.join(','));
+
+    // Ovulatory centre matches the calendar's "likely ovulation" day
+    {
+      const { ctx, page } = await fresh(browser, { data: { ...S.fertile, notes: [] }, hash: '#calendar' });
+      const calOv = await page.getAttribute('.cal-day[aria-label*="likely ovulation"], [data-action="select-day"][aria-label*="likely ovulation"]', 'aria-label').catch(() => '');
+      await page.goto(URL + '#today');
+      const strip = await page.getAttribute('[aria-label^="Cycle strip"]', 'aria-label');
+      const ov = +(strip.match(/likely ovulation day (\d+)/) || [])[1];
+      const ovDate = new Date(Date.UTC(2026, 11, 8 + ov - 1)).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+      ok('Today strip and Calendar agree on the likely ovulation day', calOv.includes(ovDate), `calendar: "${calOv}", strip: day ${ov} (${ovDate})`);
+      await ctx.close();
+    }
+
+    // The info pop-up
+    const { ctx, page } = await fresh(browser, { data: { ...S.onPeriod, notes: [] }, hash: '#calendar' });
+    await page.goto(URL + '#today');
+    const btn = (await page.textContent('.phase-btn')).replace(/\s*i$/, '').trim();
+    await page.click('.phase-btn');
+    let title = await page.textContent('.phase-card h1').catch(() => '');
+    ok('phase button opens a pop-up about that phase', (await page.isVisible('.phase-card')) && title.trim() === btn, `button "${btn}", pop-up "${title}"`);
+    ok('phase pop-up says the days are estimates', /estimate/i.test(await page.textContent('.phase-card')));
+    ok('phase pop-up puts focus on "Got it"', (await page.evaluate(() => document.activeElement?.textContent.trim())) === 'Got it');
+    await page.click('.phase-card p >> nth=1');
+    ok('tapping inside the phase pop-up keeps it open', await page.isVisible('.phase-card'));
+    await page.click('.phase-card [data-action="close-phase"]');
+    ok('"Got it" closes the phase pop-up', !(await page.isVisible('.phase-card')));
+    await page.click('.phase-btn');
+    await page.mouse.click(8, 8); // the dimmed area above the card
+    ok('tapping outside the phase pop-up closes it', !(await page.isVisible('.phase-card')));
+    await page.click('.phase-btn');
+    await page.goBack();
+    await page.waitForTimeout(200);
+    ok('pressing Back closes the phase pop-up', !(await page.isVisible('.phase-card')));
+    ok('no script errors around the phase pop-up', !page.errors.length, page.errors.join('; '));
+    await ctx.close();
+  }
+
   return results;
 };
