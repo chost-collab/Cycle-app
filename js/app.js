@@ -5,14 +5,21 @@ import { predict, dayMarks, findPeriods, learn, todayKey, addDays, diffDays, fro
 
 const app = document.getElementById('app');
 
-const SYMPTOMS = ['Cramps', 'Headache', 'Bloating', 'Tender breasts', 'Back pain', 'Acne', 'Tired', 'Cravings', 'Nausea', 'Spotting'];
+const SYMPTOMS = ['Cramps', 'Headache', 'Bloating', 'Tender breasts', 'Back pain', 'Acne', 'Tired', 'Cravings', 'Nausea'];
 const MOODS = ['Happy', 'Calm', 'Energetic', 'Sensitive', 'Irritable', 'Low', 'Anxious'];
-const FLOWS = ['None', 'Light', 'Medium', 'Heavy'];
+const FLOWS = ['None', 'Spotting', 'Light', 'Medium', 'Heavy'];
+const PERIOD_FLOWS = ['Light', 'Medium', 'Heavy']; // Spotting is not a period day
+// The extra questions on step 4: [saved field, title, [[sticker key, tile label, chip label], ...]]
+const EXTRA_QS = [
+  ['social', 'Socialising', [['SocialAlone', 'Me time', 'Me time'], ['SocialSome', 'Small plans', 'Small plans'], ['SocialParty', 'Social butterfly', 'Social butterfly']]],
+  ['libido', 'Sex drive', [['LibidoLow', 'Low', 'Low sex drive'], ['LibidoSome', 'Some', 'Some sex drive'], ['LibidoHigh', 'High', 'High sex drive']]],
+  ['workout', 'Workout motivation', [['WorkoutRest', 'Rest day', 'Rest day'], ['WorkoutGentle', 'Gentle', 'Gentle workout'], ['WorkoutHard', 'Go hard', 'Go hard workout']]],
+];
 
 // Approved animal stickers (inline SVG). The visible text label always goes with them,
 // so the picture itself is hidden from screen readers.
 const sticker = (key, cls = 'sticker') =>
-  STICKERS[key] ? `<span class="${cls}" aria-hidden="true">${STICKERS[key]}</span>` : '';
+  STICKERS[key] || EXTRAS[key] ? `<span class="${cls}" aria-hidden="true">${STICKERS[key] || EXTRAS[key]}</span>` : '';
 const bear = (key, size) =>
   EXTRAS[key] || STICKERS[key]
     ? `<span class="bear" aria-hidden="true" style="width:${size}px;height:${size}px">${EXTRAS[key] || STICKERS[key]}</span>`
@@ -23,6 +30,20 @@ const BADGE = {
 };
 const stickerChip = (key, label, style = '') =>
   `<span class="chip sticker-chip" ${style ? `style="${style}"` : ''}>${sticker(key, 'chip-sticker')}${esc(label)}</span>`;
+// Sticker chips for everything logged on a day (Today and the Calendar day card)
+function dayTags(entry) {
+  const tags = [];
+  if (!entry) return tags;
+  if (entry.flow && entry.flow !== 'None')
+    tags.push(stickerChip(entry.flow, entry.flow === 'Spotting' ? 'Spotting' : `${entry.flow} flow`, 'background:var(--rose-soft);color:var(--rose-text)'));
+  (entry.moods || []).forEach((x) => tags.push(stickerChip(x, x)));
+  (entry.symptoms || []).forEach((x) => tags.push(stickerChip(x, x, 'background:var(--peach);color:var(--peach-text)')));
+  for (const [field, , opts] of EXTRA_QS) {
+    const o = opts.find((x) => x[0] === entry[field]);
+    if (o) tags.push(stickerChip(o[0], o[2], 'background:var(--ring-bg);color:var(--text)'));
+  }
+  return tags;
+}
 
 // Short-lived screen state (not saved)
 const ui = {
@@ -64,6 +85,7 @@ function plural(n, word) {
 }
 
 const icon = {
+  close: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
   gear: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>',
@@ -106,15 +128,12 @@ function go(hash) {
   else location.hash = hash;
 }
 window.addEventListener('hashchange', () => {
-  ui.draft = null;
+  const sheetMove = !!ui.sheet || route().name === 'log';
   ui.surprise = null;
+  if (ui.sheet && route().name !== 'log') commitSheet(); // closing the Log pop-up saves it
+  if (!ui.sheet) ui.draft = null;
   render();
-  window.scrollTo(0, 0);
-  // Quick buttons on Today jump straight to their part of the Log screen
-  if (ui.scrollTo) {
-    document.getElementById(ui.scrollTo)?.scrollIntoView({ block: 'start' });
-    ui.scrollTo = null;
-  }
+  if (!sheetMove) window.scrollTo(0, 0); // keep the screen under the pop-up where it was
 });
 
 function nav(current) {
@@ -145,10 +164,17 @@ function render() {
     withNav = true;
     switch (r.name) {
       case 'calendar': html = calendarScreen(); break;
-      case 'log':
-        if (!r.arg) history.replaceState(null, '', '#log/' + todayKey()); // pin the day, so midnight can't swap it
-        html = logScreen(r.arg || todayKey());
+      case 'log': {
+        const today = todayKey();
+        let date = r.arg;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || date > today) {
+          date = today;
+          history.replaceState(null, '', '#log/' + today); // pin the day, so midnight can't swap it
+        }
+        if (!ui.sheet || ui.sheet.date !== date) openSheet(date);
+        html = ui.sheet.under === 'calendar' ? calendarScreen() : ui.sheet.under === 'history' ? historyScreen() : todayScreen();
         break;
+      }
       case 'history': html = historyScreen(); break;
       case 'settings': html = settingsScreen(); withNav = false; break;
       case 'notes': html = notesScreen(); withNav = false; break;
@@ -157,10 +183,22 @@ function render() {
       default: html = todayScreen();
     }
     if (withNav) html += nav(r.name === 'log' ? 'log' : r.name in { calendar: 1, history: 1 } ? r.name : 'today');
+    if (r.name === 'log' && ui.sheet) html += sheetHtml();
+    else ui.lastRoute = r.name;
     if (ui.surprise) html += surpriseOverlay();
   }
   app.classList.toggle('with-nav', withNav);
+  const oldBody = app.querySelector('.sheet-body');
+  const keepScroll = oldBody && ui.sheet && oldBody.dataset.step === String(ui.sheet.step) ? oldBody.scrollTop : 0;
   app.innerHTML = html;
+  document.body.classList.toggle('no-scroll', !!app.querySelector('.sheet'));
+  const body = app.querySelector('.sheet-body');
+  if (body) body.scrollTop = keepScroll;
+  if (body && ui.sheet.focus) {
+    const f = ui.sheet.focus === 'note' ? document.getElementById('note') : document.getElementById('sheet-q');
+    ui.sheet.focus = null;
+    f?.focus({ preventScroll: f.id !== 'note' });
+  }
 }
 
 // ---------- setup ----------
@@ -452,18 +490,14 @@ function todayScreen() {
   }
 
   const quick = [
-    ['Flow', 'Medium', 'sec-flow'],
-    ['Symptoms', 'Cramps', 'sec-sym'],
-    ['Mood', 'Happy', 'sec-mood'],
-    ['Note', 'Note', 'sec-note'],
+    ['Flow', 'Medium', 0],
+    ['Symptoms', 'Cramps', 1],
+    ['Mood', 'Happy', 2],
+    ['Note', 'Note', 3],
   ]
-    .map(([l, k, sec]) => `<button data-action="open-log" data-date="${today}" data-section="${sec}">${k ? sticker(k, 'quick-sticker') : '<span class="blob" style="background:#dce7f5"></span>'}${l}</button>`)
+    .map(([l, k, step]) => `<button data-action="open-log" data-date="${today}" data-step="${step}"${step === 3 ? ' data-note="1"' : ''}>${k ? sticker(k, 'quick-sticker') : '<span class="blob" style="background:#dce7f5"></span>'}${l}</button>`)
     .join('');
-  const te = data.days[today];
-  const todayTags = [];
-  if (te?.flow && te.flow !== 'None') todayTags.push(stickerChip(te.flow, `${te.flow} flow`, 'background:var(--rose-soft);color:var(--rose-text)'));
-  (te?.moods || []).forEach((x) => todayTags.push(stickerChip(x, x)));
-  (te?.symptoms || []).forEach((x) => todayTags.push(stickerChip(x, x, 'background:var(--peach);color:var(--peach-text)')));
+  const todayTags = dayTags(data.days[today]);
 
   return `<section class="screen">
     <div class="header today-header">
@@ -522,10 +556,7 @@ function calendarScreen() {
   if (mk === 'predicted') facts.push('predicted period');
   if (mk === 'fertile') facts.push('fertile window');
   if (mk === 'ovulation') facts.push('likely ovulation');
-  const tags = [];
-  if (entry?.flow && entry.flow !== 'None') tags.push(stickerChip(entry.flow, `${entry.flow} flow`, 'background:var(--rose-soft);color:var(--rose-text)'));
-  (entry?.moods || []).forEach((x) => tags.push(stickerChip(x, x)));
-  (entry?.symptoms || []).forEach((x) => tags.push(stickerChip(x, x, 'background:var(--peach);color:var(--peach-text)')));
+  const tags = dayTags(entry);
 
   return `<section class="screen">
     <div class="cal-head">
@@ -552,64 +583,120 @@ function calendarScreen() {
 
 // ---------- Log ----------
 
-function logScreen(date) {
-  const today = todayKey();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) date = today;
+// The Log pop-up: a bottom sheet in 4 steps over the screen she came from.
+function openSheet(date) {
   const data = store.get();
-  if (!ui.draft || ui.draftDate !== date) {
-    const e = data.days[date] || {};
-    ui.draft = {
-      flow: e.period ? e.flow || 'Medium' : 'None',
-      symptoms: [...(e.symptoms || [])],
-      moods: [...(e.moods || [])],
-      note: e.note || '',
-    };
-    ui.draftDate = date;
-  }
-  const d = ui.draft;
-  const pick = (kind, list, chosen) =>
-    list
-      .map((x) => `<button class="tile ${kind}" aria-pressed="${chosen.includes(x)}" data-action="pick" data-kind="${kind}" data-v="${esc(x)}">${sticker(x)}<span>${esc(x)}</span></button>`)
-      .join('');
-
-  return `<section class="screen">
-    <div class="header">
-      <div class="header-left">
-        <button class="icon-btn" data-action="back" aria-label="Back">${icon.back}</button>
-        <div><h1 style="font-size:22px">${date === today ? 'Log today' : 'Log this day'}</h1>
-        <p class="muted small" style="font-weight:600">${longDate(date)}</p></div>
-      </div>
-      <button class="btn purple small" style="flex-shrink:0" data-action="save-log">Save</button>
-    </div>
-    <div class="card" id="sec-flow"><h2>Period flow</h2><div class="tiles">${pick('flow', FLOWS, [d.flow])}</div></div>
-    <div class="card" id="sec-sym"><h2>Symptoms</h2><div class="tiles">${pick('sym', SYMPTOMS, d.symptoms)}</div></div>
-    <div class="card" id="sec-mood"><h2>Mood</h2><div class="tiles">${pick('mood', MOODS, d.moods)}</div></div>
-    <div class="card" id="sec-note"><label for="note" style="display:flex;align-items:center;gap:8px">${sticker('Note', 'quick-sticker')}Note</label>
-      <textarea id="note" data-input="note" placeholder="Anything else to remember…">${esc(d.note)}</textarea></div>
-    <button class="btn purple" data-action="save-log">Save</button>
-  </section>`;
+  const e = data.days[date] || {};
+  ui.draft = {
+    flow: e.period ? e.flow || 'Medium' : e.flow === 'Spotting' ? 'Spotting' : 'None',
+    symptoms: [...(e.symptoms || [])].filter((x) => SYMPTOMS.includes(x)),
+    moods: [...(e.moods || [])],
+    social: e.social || null,
+    libido: e.libido || null,
+    workout: e.workout || null,
+    note: e.note || '',
+  };
+  const under = ['today', 'calendar', 'history'].includes(ui.lastRoute) ? ui.lastRoute : 'today';
+  ui.sheet = {
+    date,
+    step: ui.nextStep || 0,
+    noteOpen: !!ui.nextNote || !!ui.draft.note,
+    under,
+    pushed: !!ui.lastRoute, // she navigated here inside the app, so Back returns to that screen
+    orig: JSON.stringify(ui.draft),
+    focus: ui.nextNote ? 'note' : 'q',
+  };
+  ui.nextStep = 0;
+  ui.nextNote = false;
 }
 
-function saveLog() {
-  const date = ui.draftDate;
+function sheetHtml() {
+  const s = ui.sheet;
   const d = ui.draft;
-  const isPeriod = d.flow !== 'None';
-  const empty = !isPeriod && !d.symptoms.length && !d.moods.length && !d.note.trim();
+  const today = todayKey();
+  const tiles = (kind, list, chosen, cls = '') =>
+    list
+      .map((x) => `<button class="tile ${kind} ${cls}" aria-pressed="${chosen.includes(x)}" data-action="pick" data-kind="${kind}" data-v="${esc(x)}">${sticker(x)}<span>${esc(x)}</span></button>`)
+      .join('');
+  let q, hint, body;
+  if (s.step === 0) {
+    q = date0(s.date, today) ? 'Any bleeding today?' : 'Any bleeding that day?';
+    hint = "Pick one. Spotting doesn't count as a period day.";
+    body = `<div class="tiles three">${tiles('flow', FLOWS, [d.flow], 'big')}</div>`;
+  } else if (s.step === 1) {
+    q = 'How is your body feeling?';
+    hint = 'Pick any that fit.';
+    body = `<div class="tiles three">${tiles('sym', SYMPTOMS, d.symptoms)}</div>`;
+  } else if (s.step === 2) {
+    q = 'How are you feeling?';
+    hint = 'Pick any that fit.';
+    body = `<div class="tiles three">${tiles('mood', MOODS, d.moods)}</div>`;
+  } else {
+    q = 'A bit more about today';
+    hint = 'All optional. Tap again to unpick.';
+    body =
+      EXTRA_QS.map(([field, title, opts]) => `<div class="grp" role="group" aria-labelledby="grp-${field}"><b id="grp-${field}">${title}</b><div class="tiles three">${opts
+        .map(([k, label]) => `<button class="tile extra" aria-pressed="${d[field] === k}" data-action="pick" data-kind="extra" data-q="${field}" data-v="${k}">${sticker(k)}<span>${esc(label)}</span></button>`)
+        .join('')}</div></div>`).join('') +
+      (s.noteOpen
+        ? `<div class="grp"><label for="note" class="note-label">${sticker('Note', 'quick-sticker')}Note</label>
+           <textarea id="note" data-input="note" placeholder="Anything else to remember…">${esc(d.note)}</textarea></div>`
+        : `<button class="note-row" data-action="sheet-note">${sticker('Note', 'quick-sticker')}Add a note</button>`);
+  }
+  const dots = [0, 1, 2, 3].map((i) => `<i class="${i <= s.step ? 'on' : ''}"></i>`).join('');
+  return `<div class="sheet-dim" data-action="sheet-close" aria-hidden="true"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-q">
+    <div class="grab" aria-hidden="true"></div>
+    <div class="sheet-top">
+      <div class="sheet-dots" role="img" aria-label="Step ${s.step + 1} of 4">${dots}</div>
+      <span class="sheet-date">${s.date === today ? 'Today' : shortDate(s.date)}</span>
+      <button class="sheet-x" data-action="sheet-close" aria-label="Close and save">${icon.close}</button>
+    </div>
+    <h2 id="sheet-q" tabindex="-1">${q}</h2>
+    <p class="sheet-hint">${hint}</p>
+    <div class="sheet-body" data-step="${s.step}">${body}</div>
+    <div class="sheet-nav">
+      <button class="btn ghost" data-action="sheet-back">${s.step ? 'Back' : 'Skip all'}</button>
+      <button class="btn purple" data-action="sheet-next">${s.step === 3 ? 'Save' : 'Next'}</button>
+    </div>
+  </div>`;
+}
+const date0 = (date, today) => date === today;
+
+// Leave the pop-up. Whatever she picked is saved (unless she chose Skip all).
+function closeSheet(discard = false) {
+  if (!ui.sheet) return;
+  ui.sheet.discard = discard;
+  if (ui.sheet.pushed) history.back();
+  else go(ui.sheet.under);
+}
+
+// Called when the address leaves #log: save the picks, if anything changed.
+function commitSheet() {
+  const s = ui.sheet;
+  const d = ui.draft;
+  ui.sheet = null;
+  if (!s || !d || s.discard || JSON.stringify(d) === s.orig) return;
+  const date = s.date;
+  const isPeriod = PERIOD_FLOWS.includes(d.flow);
+  const flow = d.flow === 'None' ? null : d.flow;
+  const empty = !flow && !d.symptoms.length && !d.moods.length && !d.social && !d.libido && !d.workout && !d.note.trim();
   store.update((data) => {
     if (empty) delete data.days[date];
     else
       data.days[date] = {
         period: isPeriod,
-        flow: isPeriod ? d.flow : null,
+        flow,
         symptoms: d.symptoms,
         moods: d.moods,
+        social: d.social,
+        libido: d.libido,
+        workout: d.workout,
         note: d.note.trim(),
       };
   });
-  ui.draft = null;
   if (isPeriod && date === todayKey()) maybeSurprise();
   if (!ui.surprise) toast('Saved');
-  go('today');
 }
 
 function quickPeriod() {
@@ -946,9 +1033,31 @@ app.addEventListener('click', (e) => {
       render();
       break;
     case 'open-log':
-      ui.draft = null;
-      ui.scrollTo = el.dataset.section || null;
+      ui.nextStep = Number(el.dataset.step || 0);
+      ui.nextNote = !!el.dataset.note;
       go('log/' + el.dataset.date);
+      break;
+    case 'sheet-next':
+      if (ui.sheet.step < 3) {
+        ui.sheet.step++;
+        ui.sheet.focus = 'q';
+        render();
+      } else closeSheet();
+      break;
+    case 'sheet-back':
+      if (ui.sheet.step > 0) {
+        ui.sheet.step--;
+        ui.sheet.focus = 'q';
+        render();
+      } else closeSheet(true);
+      break;
+    case 'sheet-close':
+      closeSheet();
+      break;
+    case 'sheet-note':
+      ui.sheet.noteOpen = true;
+      ui.sheet.focus = 'note';
+      render();
       break;
     case 'quick-period':
       quickPeriod();
@@ -965,6 +1074,7 @@ app.addEventListener('click', (e) => {
       const d = ui.draft;
       const kind = el.dataset.kind;
       if (kind === 'flow') d.flow = v;
+      else if (kind === 'extra') d[el.dataset.q] = d[el.dataset.q] === v ? null : v;
       else {
         const list = kind === 'sym' ? d.symptoms : d.moods;
         const i = list.indexOf(v);
@@ -973,9 +1083,6 @@ app.addEventListener('click', (e) => {
       render();
       break;
     }
-    case 'save-log':
-      saveLog();
-      break;
     case 'select-day':
       ui.selected = el.dataset.date;
       render();
