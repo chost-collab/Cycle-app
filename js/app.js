@@ -394,6 +394,20 @@ function todayScreen() {
       <button class="btn ghost small" data-action="dismiss-backup">Later</button></div></div>`;
   }
 
+  // Gentle nudge to write a note: a few days after her period ends, once per cycle.
+  const lastP = findPeriods(data.days).filter((x) => x.start <= today).pop();
+  const sinceEnd = lastP ? diffDays(lastP.end, today) : -1;
+  if (data.notes && lastP && !p.onPeriod && sinceEnd >= 3 && sinceEnd <= 10 && data.notePromptFor !== lastP.start) {
+    banners += `<div class="banner" style="flex-direction:row;align-items:center;gap:12px">
+      ${bear('Note', 56)}
+      <div style="display:flex;flex-direction:column;gap:8px;flex:1;min-width:0">
+        <p><b>Feeling good today?</b></p>
+        <p class="muted small">Leave a kind note for your future self. It might pop up on a day you need it.</p>
+        <div class="btn-row"><button class="btn purple small" style="white-space:nowrap;padding:0 12px" data-action="note-nudge" data-v="write" data-p="${lastP.start}">Write a note</button>
+        <button class="btn ghost small" style="white-space:nowrap;padding:0 12px" data-action="note-nudge" data-v="later" data-p="${lastP.start}">Not now</button></div>
+      </div></div>`;
+  }
+
   const quick = [
     ['Flow', 'Medium', 'sec-flow'],
     ['Symptoms', 'Cramps', 'sec-sym'],
@@ -597,6 +611,7 @@ function surpriseOverlay() {
       <p class="muted small" style="margin-top:-8px;font-weight:600">Written ${dayMonth(n.created.slice(0, 10))}</p>
       <p class="note-text">“${esc(n.text)}”</p>
       <button class="btn purple" style="width:100%;margin-top:8px" data-action="close-surprise">Thanks, past me</button>
+      <button class="btn ghost small" style="width:100%" data-action="close-surprise" data-v="write">Write one for future me</button>
     </div>
   </div>`;
 }
@@ -606,7 +621,7 @@ function notesScreen() {
   const waiting = data.notes.filter((n) => !n.openedAt);
   const opened = data.notes.filter((n) => n.openedAt).sort((a, b) => (a.openedAt < b.openedAt ? 1 : -1));
   return `<section class="screen">
-    <div class="header-left"><a class="icon-btn" href="#settings" aria-label="Back">${icon.back}</a><h1 style="font-size:22px">Notes to future me</h1></div>
+    <div class="header-left"><button class="icon-btn" data-action="back" aria-label="Back">${icon.back}</button><h1 style="font-size:22px">Notes to future me</h1></div>
     <p class="muted" style="line-height:1.5">Write something kind for a day when you might need it. Now and then, when you log a period day, one of these will appear.</p>
     <div class="card">
       <label for="newnote">New note</label>
@@ -944,7 +959,13 @@ app.addEventListener('click', (e) => {
       break;
     case 'close-surprise':
       ui.surprise = null;
-      render();
+      if (v === 'write') go('notes');
+      else render();
+      break;
+    case 'note-nudge':
+      store.update((d) => (d.notePromptFor = el.dataset.p));
+      if (v === 'write') go('notes');
+      else render();
       break;
     case 'backup':
       backup();
