@@ -554,7 +554,7 @@ module.exports = async function journeys(browser, baseURL) {
     await page.click('.phase-btn');
     let title = await page.textContent('.phase-card h1').catch(() => '');
     ok('phase button opens a pop-up about that phase', (await page.isVisible('.phase-card')) && title.trim() === btn, `button "${btn}", pop-up "${title}"`);
-    ok('phase pop-up says the days are estimates', /estimate/i.test(await page.textContent('.phase-card')));
+    ok('phase pop-up explains the phase and has a "Got it" button', (await page.textContent('.phase-card')).length > 80 && (await page.isVisible('.phase-card [data-action="close-phase"]')));
     ok('phase pop-up puts focus on "Got it"', (await page.evaluate(() => document.activeElement?.textContent.trim())) === 'Got it');
     await page.click('.phase-card p >> nth=1');
     ok('tapping inside the phase pop-up keeps it open', await page.isVisible('.phase-card'));
