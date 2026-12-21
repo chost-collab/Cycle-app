@@ -1,0 +1,87 @@
+// Offline use and updates, with the service worker on. `site` is a throwaway copy of the app
+// served like GitHub Pages (every file cached for 10 minutes), so "publishing" an update
+// here means editing that copy.
+const fs = require('fs');
+const path = require('path');
+
+module.exports = async function updates(browser, baseURL, site) {
+  const results = [];
+  const ok = (name, pass, detail = '') => results.push({ name, pass: !!pass, detail });
+
+  function publish(n) {
+    const sw = path.join(site, 'sw.js');
+    fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace(/const VERSION = '[^']+'/, `const VERSION = 'test-${n}'`));
+    const app = path.join(site, 'js/app.js');
+    fs.writeFileSync(app, fs.readFileSync(app, 'utf8').replace(/Cycle · private, on-device[^<]*/, `Cycle · private, on-device (build ${n})`));
+  }
+  const build = async (page) => {
+    await page.goto(baseURL + '#settings');
+    await page.waitForSelector('.screen');
+    return ((await page.locator('#app').innerText()).match(/\(build (\d+)\)/) || [])[1] || 'original';
+  };
+
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 940 }, isMobile: true, hasTouch: true, timezoneId: 'Europe/London' });
+  // A phone on mobile data: the icons the offline copy needs arrive slowly
+  await ctx.route('**/icons/**', async (r) => {
+    await new Promise((s) => setTimeout(s, 2000));
+    await r.continue();
+  });
+  const page = await ctx.newPage();
+  let loads = 0;
+  page.on('load', () => loads++);
+
+  // First ever open, from the gift link: the giver starts typing straight away
+  await page.goto(baseURL + '?name=Sam&from=Alex');
+  await page.click('[data-action="setup-next"]');
+  await page.fill('#last', '2026-12-10');
+  await page.click('[data-action="setup-next"]');
+  await page.click('[data-action="setup-cycle"][data-v="1"]');
+  await page.waitForTimeout(4000);
+  const cycle = await page.locator('.stepper output').first().innerText().catch(() => '');
+  ok('first open: the page does not reload by itself while setup is being filled in', loads === 1 && cycle === '29', `page loads: ${loads}, cycle shown: ${cycle}`);
+  ok('first open: gift link details are not left in the address bar', !(await page.evaluate(() => location.search)));
+  await page.click('[data-action="setup-next"]');
+  await page.click('[data-action="setup-next"]');
+  await page.waitForSelector('.ring');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 }).catch(() => {});
+  ok('offline copy is ready after the first open', await page.evaluate(() => !!navigator.serviceWorker.controller));
+
+  // Offline
+  await ctx.setOffline(true);
+  await page.reload();
+  ok('offline: the app opens on Today', await page.waitForSelector('.ring', { timeout: 5000 }).then(() => true, () => false));
+  const p2 = await ctx.newPage();
+  await p2.goto(baseURL + '?name=Sam#calendar').catch(() => {});
+  ok('offline: opening the gift link again still works', await p2.waitForSelector('.cal-grid', { timeout: 5000 }).then(() => true, () => false));
+  await p2.close();
+  await page.click('[data-action="quick-period"]').catch(() => {});
+  ok('offline: logging works', await page.evaluate(() => !!JSON.parse(localStorage.getItem('cycle-app-data-v1')).days['2026-12-21']).catch(() => false));
+  await page.click('[data-action="close-surprise"]').catch(() => {});
+  await ctx.setOffline(false);
+
+  // An update, then a second one a few minutes later (inside the 10-minute cache window)
+  for (const n of [1, 2]) {
+    publish(n);
+    await page.goto(baseURL + '#today');
+    await page.reload();
+    const banner = await page.waitForSelector('[data-action="update-now"]', { timeout: 10000 }).then(() => true, () => false);
+    ok(`update ${n}: "Update ready" shows on Today`, banner);
+    if (banner) {
+      await Promise.all([page.waitForEvent('load', { timeout: 10000 }).catch(() => {}), page.click('[data-action="update-now"]')]);
+    }
+    const running = await build(page);
+    ok(`update ${n}: after Tap to refresh the new version is running`, running === String(n), `running: ${running}`);
+  }
+  const data = await page.evaluate(() => JSON.parse(localStorage.getItem('cycle-app-data-v1')));
+  ok('updates leave her data untouched', data.profile.name === 'Sam' && data.days['2026-12-21'] && data.days['2026-12-10']);
+
+  // Every file the app loads must be in the offline list
+  const swText = fs.readFileSync(path.join(site, 'sw.js'), 'utf8');
+  const appText = fs.readFileSync(path.join(site, 'js/app.js'), 'utf8');
+  const missing = [...appText.matchAll(/from '\.\/([^']+)'/g)].map((m) => 'js/' + m[1]).filter((f) => !swText.includes(`'${f}'`));
+  ok('every script the app loads is kept for offline use', !missing.length, 'missing from sw.js: ' + missing.join(', '));
+
+  await ctx.close();
+  return results;
+};
