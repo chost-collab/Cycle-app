@@ -87,7 +87,7 @@ button { cursor: pointer; }
 
 h1 { margin: 0; font-size: 26px; font-weight: 800; }
 h2 { margin: 0; font-size: 17px; font-weight: 800; }
-p { margin: 0; overflow-wrap: anywhere; }
+p { margin: 0; overflow-wrap: break-word; }
 .muted { color: var(--muted); }
 .small { font-size: 14px; }
 .center { text-align: center; }
@@ -101,7 +101,7 @@ p { margin: 0; overflow-wrap: anywhere; }
   gap: 10px;
 }
 
-.header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .header-left { display: flex; align-items: center; gap: 12px; }
 
 .icon-btn {
@@ -190,7 +190,20 @@ p { margin: 0; overflow-wrap: anywhere; }
 
 /* ---------- Log ---------- */
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chips.grid4 { display: flex; flex-wrap: wrap; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(72px, 100%), 1fr)); gap: 8px; }
+.tile {
+  min-height: 92px; padding: 8px 4px; border-radius: 18px; border: 1.5px solid var(--soft-line); background: var(--card);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  font-size: 13px; font-weight: 700; line-height: 1.2; text-align: center; overflow-wrap: anywhere;
+}
+.tile .sticker { width: 46px; height: 46px; display: block; flex-shrink: 0; }
+.tile .sticker svg, .chip-sticker svg, .quick-sticker svg { width: 100%; height: 100%; display: block; }
+.tile[aria-pressed='true'].flow { border: 2px solid var(--pink-strong); background: var(--rose-soft); color: var(--rose-text); }
+.tile[aria-pressed='true'].sym { border: 2px solid var(--peach-line); background: var(--peach); color: var(--peach-text); }
+.tile[aria-pressed='true'].mood { border: 2px solid var(--purple); background: var(--lilac-soft); color: var(--lilac-text); }
+.sticker-chip { padding: 4px 12px 4px 4px; }
+.chip-sticker { width: 30px; height: 30px; border-radius: 15px; background: #fff; padding: 2px; display: inline-block; flex-shrink: 0; }
+.quick-sticker { width: 34px; height: 34px; display: block; }
 .chips.grid4 .pick { flex: 1 1 auto; padding: 0 10px; white-space: nowrap; }
 .pick {
   min-height: 44px; padding: 0 14px; border-radius: 22px; font-size: 14px; font-weight: 700;

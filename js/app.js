@@ -1,4 +1,5 @@
 import * as store from './store.js';
+import { STICKERS } from './stickers.js';
 import { predict, dayMarks, findPeriods, learn, todayKey, addDays, diffDays, fromKey, toKey } from './cycle.js';
 
 const app = document.getElementById('app');
@@ -6,6 +7,13 @@ const app = document.getElementById('app');
 const SYMPTOMS = ['Cramps', 'Headache', 'Bloating', 'Tender breasts', 'Back pain', 'Acne', 'Tired', 'Cravings', 'Nausea', 'Spotting'];
 const MOODS = ['Happy', 'Calm', 'Energetic', 'Sensitive', 'Irritable', 'Low', 'Anxious'];
 const FLOWS = ['None', 'Light', 'Medium', 'Heavy'];
+
+// Approved animal stickers (inline SVG). The visible text label always goes with them,
+// so the picture itself is hidden from screen readers.
+const sticker = (key, cls = 'sticker') =>
+  STICKERS[key] ? `<span class="${cls}" aria-hidden="true">${STICKERS[key]}</span>` : '';
+const stickerChip = (key, label, style = '') =>
+  `<span class="chip sticker-chip" ${style ? `style="${style}"` : ''}>${sticker(key, 'chip-sticker')}${esc(label)}</span>`;
 
 // Short-lived screen state (not saved)
 const ui = {
@@ -373,13 +381,18 @@ function todayScreen() {
   }
 
   const quick = [
-    ['Flow', 'var(--rose-soft)'],
-    ['Mood', 'var(--lilac-soft)'],
-    ['Symptoms', 'var(--peach)'],
-    ['Note', '#dce7f5'],
+    ['Flow', 'Medium'],
+    ['Mood', 'Happy'],
+    ['Symptoms', 'Cramps'],
+    ['Note', null],
   ]
-    .map(([l, c]) => `<button data-action="open-log" data-date="${today}"><span class="blob" style="background:${c}"></span>${l}</button>`)
+    .map(([l, k]) => `<button data-action="open-log" data-date="${today}">${k ? sticker(k, 'quick-sticker') : '<span class="blob" style="background:#dce7f5"></span>'}${l}</button>`)
     .join('');
+  const te = data.days[today];
+  const todayTags = [];
+  if (te?.flow && te.flow !== 'None') todayTags.push(stickerChip(te.flow, `${te.flow} flow`, 'background:var(--rose-soft);color:var(--rose-text)'));
+  (te?.moods || []).forEach((x) => todayTags.push(stickerChip(x, x)));
+  (te?.symptoms || []).forEach((x) => todayTags.push(stickerChip(x, x, 'background:var(--peach);color:var(--peach-text)')));
 
   return `<section class="screen">
     <div class="header today-header">
@@ -393,6 +406,7 @@ function todayScreen() {
     <div class="hide-compact" style="display:flex;flex-direction:column;gap:10px">
       <h2 style="font-size:15px">How are you today?</h2>
       <div class="quick">${quick}</div>
+      ${todayTags.length ? `<div class="chips" aria-label="Logged today">${todayTags.join('')}</div>` : ''}
     </div>
   </section>`;
 }
@@ -437,9 +451,9 @@ function calendarScreen() {
   if (mk === 'fertile') facts.push('fertile window');
   if (mk === 'ovulation') facts.push('likely ovulation');
   const tags = [];
-  if (entry?.flow && entry.flow !== 'None') tags.push(`<span class="chip pink">${esc(entry.flow)} flow</span>`);
-  (entry?.moods || []).forEach((x) => tags.push(`<span class="chip">${esc(x)}</span>`));
-  (entry?.symptoms || []).forEach((x) => tags.push(`<span class="chip" style="background:var(--peach);color:var(--peach-text)">${esc(x)}</span>`));
+  if (entry?.flow && entry.flow !== 'None') tags.push(stickerChip(entry.flow, `${entry.flow} flow`, 'background:var(--rose-soft);color:var(--rose-text)'));
+  (entry?.moods || []).forEach((x) => tags.push(stickerChip(x, x)));
+  (entry?.symptoms || []).forEach((x) => tags.push(stickerChip(x, x, 'background:var(--peach);color:var(--peach-text)')));
 
   return `<section class="screen">
     <div class="cal-head">
@@ -483,7 +497,7 @@ function logScreen(date) {
   const d = ui.draft;
   const pick = (kind, list, chosen) =>
     list
-      .map((x) => `<button class="pick ${kind}" aria-pressed="${chosen.includes(x)}" data-action="pick" data-kind="${kind}" data-v="${esc(x)}">${esc(x)}</button>`)
+      .map((x) => `<button class="tile ${kind}" aria-pressed="${chosen.includes(x)}" data-action="pick" data-kind="${kind}" data-v="${esc(x)}">${sticker(x)}<span>${esc(x)}</span></button>`)
       .join('');
 
   return `<section class="screen">
@@ -495,9 +509,9 @@ function logScreen(date) {
       </div>
       <button class="btn purple small" style="flex-shrink:0" data-action="save-log">Save</button>
     </div>
-    <div class="card"><h2>Period flow</h2><div class="chips grid4">${pick('flow', FLOWS, [d.flow])}</div></div>
-    <div class="card"><h2>Symptoms</h2><div class="chips">${pick('sym', SYMPTOMS, d.symptoms)}</div></div>
-    <div class="card"><h2>Mood</h2><div class="chips">${pick('mood', MOODS, d.moods)}</div></div>
+    <div class="card"><h2>Period flow</h2><div class="tiles">${pick('flow', FLOWS, [d.flow])}</div></div>
+    <div class="card"><h2>Symptoms</h2><div class="tiles">${pick('sym', SYMPTOMS, d.symptoms)}</div></div>
+    <div class="card"><h2>Mood</h2><div class="tiles">${pick('mood', MOODS, d.moods)}</div></div>
     <div class="card"><label for="note">Note</label>
       <textarea id="note" data-input="note" placeholder="Anything else to remember…">${esc(d.note)}</textarea></div>
     <button class="btn purple" data-action="save-log">Save</button>

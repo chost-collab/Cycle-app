@@ -1,6 +1,6 @@
 // Keeps the app working offline. Bump VERSION whenever any file changes,
 // so phones pick up the update.
-const VERSION = 'v11';
+const VERSION = 'v12';
 const CACHE = 'cycle-' + VERSION;
 const FILES = [
   './',
@@ -10,6 +10,7 @@ const FILES = [
   'js/app.js',
   'js/cycle.js',
   'js/store.js',
+  'js/stickers.js',
   'fonts/nunito-latin.woff2',
   'icons/icon-192.png',
   'icons/icon-512.png',
