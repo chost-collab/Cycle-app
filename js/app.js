@@ -442,10 +442,13 @@ function logScreen(date) {
       .join('');
 
   return `<section class="screen">
-    <div class="header-left">
-      <button class="icon-btn" data-action="back" aria-label="Back">${icon.back}</button>
-      <div><h1 style="font-size:22px">${date === today ? 'Log today' : 'Log this day'}</h1>
-      <p class="muted small" style="font-weight:600">${longDate(date)}</p></div>
+    <div class="header">
+      <div class="header-left">
+        <button class="icon-btn" data-action="back" aria-label="Back">${icon.back}</button>
+        <div><h1 style="font-size:22px">${date === today ? 'Log today' : 'Log this day'}</h1>
+        <p class="muted small" style="font-weight:600">${longDate(date)}</p></div>
+      </div>
+      <button class="btn purple small" style="flex-shrink:0" data-action="save-log">Save</button>
     </div>
     <div class="card"><h2>Period flow</h2><div class="chips grid4">${pick('flow', FLOWS, [d.flow])}</div></div>
     <div class="card"><h2>Symptoms</h2><div class="chips">${pick('sym', SYMPTOMS, d.symptoms)}</div></div>
