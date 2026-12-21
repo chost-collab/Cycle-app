@@ -1,0 +1,932 @@
+import * as store from './store.js';
+import { predict, dayMarks, findPeriods, learn, todayKey, addDays, diffDays, fromKey, toKey } from './cycle.js';
+
+const app = document.getElementById('app');
+
+const SYMPTOMS = ['Cramps', 'Headache', 'Bloating', 'Tender breasts', 'Back pain', 'Acne', 'Tired', 'Cravings', 'Nausea', 'Spotting'];
+const MOODS = ['Happy', 'Calm', 'Energetic', 'Sensitive', 'Irritable', 'Low', 'Anxious'];
+const FLOWS = ['None', 'Light', 'Medium', 'Heavy'];
+
+// Short-lived screen state (not saved)
+const ui = {
+  unlocked: false,
+  pinEntry: '',
+  pinError: '',
+  calMonth: null, // 'YYYY-MM'
+  selected: null,
+  draft: null, // log being edited
+  draftDate: null,
+  installPrompt: null,
+  waitingWorker: null,
+  surprise: null, // note being shown
+  pinSetup: null, // { first: '' , stage: 'first'|'confirm', entry: '' }
+};
+
+// ---------- helpers ----------
+
+const esc = (s) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function longDate(key) {
+  const d = fromKey(key);
+  return `${WD[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+function shortDate(key) {
+  const d = fromKey(key);
+  return `${WD[d.getDay()].slice(0, 3)} ${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`;
+}
+function dayMonth(key) {
+  const d = fromKey(key);
+  return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`;
+}
+function plural(n, word) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+const icon = {
+  back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+  next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+  gear: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>',
+  today: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg>',
+  cal: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
+  plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  bars: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 19V11M12 19V5M19 19v-6"/></svg>',
+  mail: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 7l8 6 8-6"/><rect x="3" y="5" width="18" height="14" rx="3"/></svg>',
+  heart: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
+  chev: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+};
+
+function toast(msg) {
+  document.querySelector('.toast')?.remove();
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.setAttribute('role', 'status');
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+function applyTheme() {
+  const pref = store.get().settings.theme;
+  const dark = pref === 'dark' || (pref === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name="theme-color"]').content = dark ? '#1f1629' : '#f8f2fb';
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme());
+
+// ---------- routing ----------
+
+function route() {
+  const h = location.hash.replace(/^#\/?/, '');
+  const [name, arg] = h.split('/');
+  return { name: name || 'today', arg };
+}
+function go(hash) {
+  if (location.hash === '#' + hash) render();
+  else location.hash = hash;
+}
+window.addEventListener('hashchange', () => {
+  ui.draft = null;
+  render();
+  window.scrollTo(0, 0);
+});
+
+function nav(current) {
+  const tab = (hash, label, ic) =>
+    `<a href="#${hash}" ${current === hash ? 'aria-current="page"' : ''}>${ic}${label}</a>`;
+  return `<nav class="tabs" aria-label="Main">
+    ${tab('today', 'Today', icon.today)}
+    ${tab('calendar', 'Calendar', icon.cal)}
+    ${tab('log', 'Log', icon.plus)}
+    ${tab('history', 'History', icon.bars)}
+  </nav>`;
+}
+
+// ---------- render ----------
+
+function render() {
+  applyTheme();
+  const data = store.get();
+  let html = '';
+  let withNav = false;
+
+  if (data.pinHash && !ui.unlocked) {
+    html = lockScreen();
+  } else if (!data.setupDone) {
+    html = setupScreen();
+  } else {
+    const r = route();
+    withNav = true;
+    switch (r.name) {
+      case 'calendar': html = calendarScreen(); break;
+      case 'log': html = logScreen(r.arg || todayKey()); break;
+      case 'history': html = historyScreen(); break;
+      case 'settings': html = settingsScreen(); withNav = false; break;
+      case 'notes': html = notesScreen(); withNav = false; break;
+      case 'pin': html = pinSetupScreen(); withNav = false; break;
+      default: html = todayScreen();
+    }
+    if (withNav) html += nav(r.name === 'log' ? 'log' : r.name in { calendar: 1, history: 1 } ? r.name : 'today');
+    if (ui.surprise) html += surpriseOverlay();
+  }
+  app.classList.toggle('with-nav', withNav);
+  app.innerHTML = html;
+}
+
+// ---------- setup ----------
+
+let setupDraft = null;
+function setupScreen() {
+  if (!setupDraft) setupDraft = { last: todayKey(), cycle: 28, period: 5, unsure: false };
+  const s = setupDraft;
+  return `<section class="screen">
+    <div style="padding-top:12px"><h1>Welcome</h1>
+      <p class="muted" style="margin-top:6px;line-height:1.5">A private period tracker. Everything you log stays on this phone and is never sent anywhere.</p></div>
+    <div class="card">
+      <label for="last">When did your last period start?</label>
+      <input type="date" id="last" value="${s.last}" max="${todayKey()}" data-input="setup-last">
+    </div>
+    <div class="card">
+      <h2>How long is your cycle, usually?</h2>
+      <p class="muted small">From the first day of one period to the first day of the next. Not sure? Leave it at 28. The app learns your real pattern as you go.</p>
+      <div class="stepper">
+        <button class="icon-btn" style="background:var(--lilac-soft);color:var(--text)" data-action="setup-cycle" data-v="-1" aria-label="Shorter">−</button>
+        <output aria-live="polite">${s.cycle}</output><span class="muted">days</span>
+        <button class="icon-btn" style="background:var(--lilac-soft);color:var(--text)" data-action="setup-cycle" data-v="1" aria-label="Longer">+</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>And your period usually lasts</h2>
+      <div class="stepper">
+        <button class="icon-btn" style="background:var(--lilac-soft);color:var(--text)" data-action="setup-period" data-v="-1" aria-label="Fewer days">−</button>
+        <output aria-live="polite">${s.period}</output><span class="muted">days</span>
+        <button class="icon-btn" style="background:var(--lilac-soft);color:var(--text)" data-action="setup-period" data-v="1" aria-label="More days">+</button>
+      </div>
+    </div>
+    <button class="btn" data-action="setup-done">Start</button>
+    <button class="btn ghost small" data-action="restore">Restore from a backup file</button>
+  </section>`;
+}
+
+function finishSetup() {
+  const s = setupDraft;
+  const today = todayKey();
+  store.update((d) => {
+    d.settings.cycleLength = s.cycle;
+    d.settings.periodLength = s.period;
+    // Mark her last period on the calendar so predictions have a starting point.
+    for (let i = 0; i < s.period; i++) {
+      const k = addDays(s.last, i);
+      if (k > today) break;
+      d.days[k] = { ...(d.days[k] || {}), period: true, flow: d.days[k]?.flow || null, estimated: true };
+    }
+    d.setupDone = true;
+  });
+  setupDraft = null;
+  go('today');
+}
+
+// ---------- Today ----------
+
+function ringSvg(p) {
+  const r = 96;
+  const circ = 2 * Math.PI * r;
+  const total = Math.max(p.cycleLength, p.cycleDay);
+  const progress = Math.min(1, p.cycleDay / total);
+  const periodPart = Math.min(1, p.periodLength / total);
+  return `<svg viewBox="0 0 220 220" aria-hidden="true">
+    <circle cx="110" cy="110" r="${r}" fill="none" stroke="var(--ring-bg)" stroke-width="18"/>
+    <circle cx="110" cy="110" r="${r}" fill="none" stroke="var(--lilac)" stroke-width="18" stroke-linecap="round"
+      stroke-dasharray="${circ * progress} ${circ}" transform="rotate(-90 110 110)"/>
+    <circle cx="110" cy="110" r="${r}" fill="none" stroke="var(--pink)" stroke-width="18" stroke-linecap="round"
+      stroke-dasharray="${circ * Math.min(progress, periodPart)} ${circ}" transform="rotate(-90 110 110)"/>
+  </svg>`;
+}
+
+function hour() {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+}
+
+function todayScreen() {
+  const data = store.get();
+  const today = todayKey();
+  const p = predict(data.days, data.settings, today);
+  const fertileOn = data.settings.fertile !== false;
+  let main = '';
+
+  if (!p.hasData) {
+    main = `<div class="card ring-card"><p class="headline">No periods logged yet</p>
+      <p class="muted">Log the day your next period starts and predictions will begin.</p></div>`;
+  } else {
+    let headline, sub;
+    if (p.onPeriod) {
+      headline = `Period day ${p.periodDay}`;
+      sub = `Look after yourself today`;
+    } else if (p.late > 0) {
+      headline = `Period ${plural(p.late, 'day')} later than expected`;
+      sub = `Cycles vary, so this is often nothing to worry about`;
+    } else if (p.daysUntil === 0) {
+      headline = 'Period expected today';
+      sub = `Likely between ${dayMonth(p.rangeStart)} and ${dayMonth(p.rangeEnd)}`;
+    } else {
+      headline = `Period in ${plural(p.daysUntil, 'day')}`;
+      sub =
+        p.spread <= 1
+          ? `Expected around ${shortDate(p.nextStart)}`
+          : `Likely between ${dayMonth(p.rangeStart)} and ${dayMonth(p.rangeEnd)}`;
+    }
+    let chip = '';
+    if (p.onPeriod) chip = `<span class="chip pink hide-compact"><span class="dot"></span>On your period</span>`;
+    else if (fertileOn && p.ovulationToday) chip = `<span class="chip hide-compact"><span class="dot"></span>Fertile window · likely ovulation today</span>`;
+    else if (fertileOn && p.inFertile) chip = `<span class="chip hide-compact"><span class="dot"></span>Fertile window until ${dayMonth(p.fertileEnd)}</span>`;
+    else if (fertileOn && today < p.fertileStart) chip = `<span class="chip hide-compact"><span class="dot"></span>Fertile window from ${dayMonth(p.fertileStart)}</span>`;
+
+    main = `<div class="card ring-card">
+      <div class="ring">${ringSvg(p)}
+        <div class="ring-inner"><p class="muted small" style="font-weight:600">Cycle day</p>
+          <p class="ring-big">${p.cycleDay}</p>
+          <p class="muted small hide-compact">of about ${p.cycleLength}</p></div>
+      </div>
+      <p class="headline">${headline}</p>
+      <p class="muted hide-compact" style="margin-top:-8px">${sub}</p>
+      ${chip}
+      ${p.confidence < 3 ? `<p class="muted small hide-compact">Predictions get sharper after a few cycles.</p>` : ''}
+    </div>`;
+  }
+
+  // Main action
+  let action;
+  if (p.hasData && p.onPeriod) {
+    action = `<button class="btn" data-action="open-log" data-date="${today}">Log today's flow</button>`;
+  } else if (p.hasData && p.maybeStillOn) {
+    action = `<div class="card"><h2>Still on your period?</h2>
+      <div class="btn-row"><button class="btn small" data-action="quick-period">Yes, log today</button>
+      <button class="btn ghost small" data-action="period-ended">It's ended</button></div></div>`;
+    if (ui.endedToday === today) action = `<button class="btn" data-action="quick-period">Log period started</button>`;
+  } else {
+    action = `<button class="btn" data-action="quick-period">Log period started</button>`;
+  }
+
+  // Banners
+  let banners = '';
+  if (ui.waitingWorker) {
+    banners += `<div class="banner"><p><b>Update ready</b></p><p class="muted small">A new version of the app is ready. Your data stays as it is.</p>
+      <button class="btn purple small" data-action="update-now">Tap to refresh</button></div>`;
+  }
+  if (ui.installPrompt) {
+    banners += `<div class="banner hide-compact"><p><b>Add Cycle to your home screen</b></p><p class="muted small">So it opens like any other app, even offline.</p>
+      <button class="btn purple small" data-action="install">Install</button></div>`;
+  }
+  const lastB = data.lastBackup ? diffDays(data.lastBackup.slice(0, 10), today) : null;
+  const nudged = data.backupNudgeDismissed ? diffDays(data.backupNudgeDismissed, today) : 999;
+  const firstDay = Object.keys(data.days).sort()[0];
+  const usingFor = firstDay ? diffDays(firstDay, today) : 0;
+  if (usingFor > 30 && (lastB === null || lastB > 30) && nudged > 30) {
+    banners += `<div class="banner hide-compact"><p><b>Time for a backup</b></p>
+      <p class="muted small">Save a copy of your data to this phone, just in case.</p>
+      <div class="btn-row"><button class="btn purple small" data-action="backup">Save backup</button>
+      <button class="btn ghost small" data-action="dismiss-backup">Later</button></div></div>`;
+  }
+
+  const quick = [
+    ['Flow', 'var(--rose-soft)'],
+    ['Mood', 'var(--lilac-soft)'],
+    ['Symptoms', 'var(--peach)'],
+    ['Note', '#dce7f5'],
+  ]
+    .map(([l, c]) => `<button data-action="open-log" data-date="${today}"><span class="blob" style="background:${c}"></span>${l}</button>`)
+    .join('');
+
+  return `<section class="screen">
+    <div class="header">
+      <div class="hide-compact"><p class="muted small" style="font-weight:600">${longDate(today)}</p>
+        <h1>${hour()}</h1></div>
+      <a class="icon-btn hide-compact" href="#settings" aria-label="Settings">${icon.gear}</a>
+    </div>
+    ${banners}
+    ${main}
+    ${action}
+    <div class="hide-compact" style="display:flex;flex-direction:column;gap:10px">
+      <h2 style="font-size:15px">How are you today?</h2>
+      <div class="quick">${quick}</div>
+    </div>
+  </section>`;
+}
+
+// ---------- Calendar ----------
+
+function calendarScreen() {
+  const data = store.get();
+  const today = todayKey();
+  if (!ui.calMonth) ui.calMonth = today.slice(0, 7);
+  const [y, m] = ui.calMonth.split('-').map(Number);
+  const first = toKey(new Date(y, m - 1, 1, 12));
+  const daysIn = new Date(y, m, 0).getDate();
+  const last = addDays(first, daysIn - 1);
+  let marks = dayMarks(data.days, data.settings, first, last, today);
+  if (data.settings.fertile === false) {
+    marks = Object.fromEntries(Object.entries(marks).filter(([, v]) => v === 'period' || v === 'predicted'));
+  }
+  const lead = (fromKey(first).getDay() + 6) % 7; // Monday first
+  const sel = ui.selected || today;
+
+  let cells = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => `<span class="wd" aria-hidden="true">${d}</span>`).join('');
+  for (let i = 0; i < lead; i++) cells += '<span></span>';
+  for (let d = 1; d <= daysIn; d++) {
+    const k = addDays(first, d - 1);
+    const cls = ['cal-day', marks[k] || '', k === today ? 'today' : '', k === sel ? 'selected' : ''].join(' ');
+    const logged = data.days[k] && (data.days[k].symptoms?.length || data.days[k].moods?.length || data.days[k].note);
+    const label = `${longDate(k)}${marks[k] ? ', ' + ({ period: 'period', predicted: 'predicted period', fertile: 'fertile window', ovulation: 'likely ovulation' })[marks[k]] : ''}`;
+    cells += `<button class="${cls}" data-action="select-day" data-date="${k}" aria-label="${label}"><span class="${logged ? 'has-log' : ''}">${d}</span></button>`;
+  }
+
+  // Selected day details
+  const entry = data.days[sel];
+  const p = predict(data.days, data.settings, today);
+  const periods = findPeriods(data.days).filter((x) => x.start <= sel);
+  const cd = periods.length ? diffDays(periods[periods.length - 1].start, sel) + 1 : null;
+  const facts = [];
+  if (cd && sel <= today) facts.push(`Cycle day ${cd}`);
+  const mk = marks[sel];
+  if (mk === 'period') facts.push('period');
+  if (mk === 'predicted') facts.push('predicted period');
+  if (mk === 'fertile') facts.push('fertile window');
+  if (mk === 'ovulation') facts.push('likely ovulation');
+  const tags = [];
+  if (entry?.flow && entry.flow !== 'None') tags.push(`<span class="chip pink">${esc(entry.flow)} flow</span>`);
+  (entry?.moods || []).forEach((x) => tags.push(`<span class="chip">${esc(x)}</span>`));
+  (entry?.symptoms || []).forEach((x) => tags.push(`<span class="chip" style="background:var(--peach);color:var(--peach-text)">${esc(x)}</span>`));
+
+  return `<section class="screen">
+    <div class="cal-head">
+      <button class="icon-btn" data-action="month" data-v="-1" aria-label="Previous month">${icon.back}</button>
+      <h1>${MONTHS[m - 1]} ${y}</h1>
+      <button class="icon-btn" data-action="month" data-v="1" aria-label="Next month">${icon.next}</button>
+    </div>
+    <div class="card" style="padding:16px 10px"><div class="cal-grid">${cells}</div></div>
+    <div class="legend">
+      <span><i style="background:var(--period)"></i>Period</span>
+      ${data.settings.fertile === false ? '' : '<span><i style="background:var(--lilac-soft)"></i>Fertile window</span><span><i style="background:var(--lilac)"></i>Ovulation</span>'}
+      <span><i style="border:2px dashed var(--pink-strong)"></i>Predicted period</span>
+    </div>
+    <div class="card">
+      <h2>${sel === today ? 'Today, ' : ''}${shortDate(sel)}</h2>
+      ${facts.length ? `<p class="muted">${facts.join(' · ')}</p>` : ''}
+      ${tags.length ? `<div class="chips">${tags.join('')}</div>` : ''}
+      ${entry?.note ? `<p style="white-space:pre-wrap">${esc(entry.note)}</p>` : ''}
+      ${p.hasData && !p.onPeriod ? `<p class="muted">Next period expected around <b style="color:var(--text)">${shortDate(p.nextStart)}</b></p>` : ''}
+      ${sel <= today ? `<button class="btn purple small" data-action="open-log" data-date="${sel}">${entry ? 'Edit this day' : 'Log this day'}</button>` : ''}
+    </div>
+  </section>`;
+}
+
+// ---------- Log ----------
+
+function logScreen(date) {
+  const today = todayKey();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) date = today;
+  const data = store.get();
+  if (!ui.draft || ui.draftDate !== date) {
+    const e = data.days[date] || {};
+    ui.draft = {
+      flow: e.period ? e.flow || 'Medium' : 'None',
+      symptoms: [...(e.symptoms || [])],
+      moods: [...(e.moods || [])],
+      note: e.note || '',
+    };
+    ui.draftDate = date;
+  }
+  const d = ui.draft;
+  const pick = (kind, list, chosen) =>
+    list
+      .map((x) => `<button class="pick ${kind}" aria-pressed="${chosen.includes(x)}" data-action="pick" data-kind="${kind}" data-v="${esc(x)}">${esc(x)}</button>`)
+      .join('');
+
+  return `<section class="screen">
+    <div class="header-left">
+      <button class="icon-btn" data-action="back" aria-label="Back">${icon.back}</button>
+      <div><h1 style="font-size:22px">${date === today ? 'Log today' : 'Log this day'}</h1>
+      <p class="muted small" style="font-weight:600">${longDate(date)}</p></div>
+    </div>
+    <div class="card"><h2>Period flow</h2><div class="chips grid4">${pick('flow', FLOWS, [d.flow])}</div></div>
+    <div class="card"><h2>Symptoms</h2><div class="chips">${pick('sym', SYMPTOMS, d.symptoms)}</div></div>
+    <div class="card"><h2>Mood</h2><div class="chips">${pick('mood', MOODS, d.moods)}</div></div>
+    <div class="card"><label for="note">Note</label>
+      <textarea id="note" data-input="note" placeholder="Anything else to remember…">${esc(d.note)}</textarea></div>
+    <button class="btn purple" data-action="save-log">Save</button>
+  </section>`;
+}
+
+function saveLog() {
+  const date = ui.draftDate;
+  const d = ui.draft;
+  const isPeriod = d.flow !== 'None';
+  const empty = !isPeriod && !d.symptoms.length && !d.moods.length && !d.note.trim();
+  store.update((data) => {
+    if (empty) delete data.days[date];
+    else
+      data.days[date] = {
+        period: isPeriod,
+        flow: isPeriod ? d.flow : null,
+        symptoms: d.symptoms,
+        moods: d.moods,
+        note: d.note.trim(),
+      };
+  });
+  ui.draft = null;
+  toast('Saved');
+  if (isPeriod && date === todayKey()) maybeSurprise();
+  go('today');
+}
+
+function quickPeriod() {
+  const today = todayKey();
+  store.update((data) => {
+    const e = data.days[today] || {};
+    data.days[today] = { ...e, period: true, flow: e.flow || 'Medium', symptoms: e.symptoms || [], moods: e.moods || [], note: e.note || '' };
+  });
+  toast('Period logged for today');
+  maybeSurprise();
+  render();
+}
+
+// ---------- Notes to future me ----------
+
+// Sometimes (about 1 in 3 period days she logs), at most once per period,
+// show one of her notes. Unopened ones first.
+function maybeSurprise() {
+  const data = store.get();
+  if (!data.notes.length) return;
+  const periods = findPeriods(data.days);
+  const current = periods[periods.length - 1];
+  if (!current || data.noteShownForPeriod === current.start) return;
+  if (Math.random() >= 1 / 3) return;
+  const unopened = data.notes.filter((n) => !n.openedAt);
+  const pool = unopened.length ? unopened : data.notes;
+  const note = pool[Math.floor(Math.random() * pool.length)];
+  store.update((d) => {
+    d.noteShownForPeriod = current.start;
+    const n = d.notes.find((x) => x.id === note.id);
+    if (n && !n.openedAt) n.openedAt = new Date().toISOString();
+  });
+  ui.surprise = note;
+}
+
+function surpriseOverlay() {
+  const n = ui.surprise;
+  return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="note-title">
+    <span class="chip pink"><span class="dot"></span>Period day logged</span>
+    <div class="card">
+      <div class="heart">${icon.heart}</div>
+      <h1 id="note-title" style="font-size:24px">A note from you</h1>
+      <p class="muted small" style="margin-top:-8px;font-weight:600">Written ${dayMonth(n.created.slice(0, 10))}</p>
+      <p class="note-text">“${esc(n.text)}”</p>
+      <button class="btn purple" style="width:100%;margin-top:8px" data-action="close-surprise">Thanks, past me</button>
+    </div>
+  </div>`;
+}
+
+function notesScreen() {
+  const data = store.get();
+  const waiting = data.notes.filter((n) => !n.openedAt);
+  const opened = data.notes.filter((n) => n.openedAt).sort((a, b) => (a.openedAt < b.openedAt ? 1 : -1));
+  return `<section class="screen">
+    <div class="header-left"><a class="icon-btn" href="#settings" aria-label="Back">${icon.back}</a><h1 style="font-size:22px">Notes to future me</h1></div>
+    <p class="muted" style="line-height:1.5">Write something kind for a day when you might need it. Now and then, when you log a period day, one of these will appear.</p>
+    <div class="card">
+      <label for="newnote">New note</label>
+      <textarea id="newnote" style="min-height:120px" placeholder="Dear future me…"></textarea>
+      <button class="btn" data-action="add-note">Save for later</button>
+    </div>
+    <div class="card" style="flex-direction:row;align-items:center;gap:14px">
+      <div class="envelope">${icon.mail}</div>
+      <div><h2>${plural(waiting.length, 'note')} waiting</h2><p class="muted small">Kept hidden so they're a surprise</p></div>
+    </div>
+    ${
+      opened.length
+        ? `<div class="card"><h2>Already opened</h2>${opened
+            .map(
+              (n) => `<div class="opened"><p style="white-space:pre-wrap">“${esc(n.text)}”</p>
+          <div class="row" style="padding:0"><p class="muted small" style="font-weight:600">Opened ${dayMonth(n.openedAt.slice(0, 10))}</p>
+          <button class="btn ghost small" style="min-height:36px;flex:0" data-action="delete-note" data-id="${n.id}">Delete</button></div></div>`
+            )
+            .join('')}</div>`
+        : ''
+    }
+  </section>`;
+}
+
+// ---------- History ----------
+
+function historyScreen() {
+  const data = store.get();
+  const model = learn(data.days, data.settings);
+  const periods = model.periods;
+  const rows = [];
+  for (let i = periods.length - 1; i >= 0; i--) {
+    const pr = periods[i];
+    const next = periods[i + 1];
+    const cycle = next ? diffDays(pr.start, next.start) : null;
+    rows.push(`<div class="row"><div><b>${dayMonth(pr.start)} ${pr.start.slice(0, 4)}</b>
+      <p class="muted small">Period ${plural(pr.length, 'day')}</p></div>
+      <p class="muted">${cycle ? `${cycle}-day cycle` : 'Current cycle'}</p></div>`);
+  }
+  const symCount = {};
+  Object.values(data.days).forEach((d) => (d.symptoms || []).forEach((s) => (symCount[s] = (symCount[s] || 0) + 1)));
+  const topSym = Object.entries(symCount).sort((a, b) => b[1] - a[1]).slice(0, 3);
+
+  return `<section class="screen">
+    <h1>History</h1>
+    <div class="stats">
+      <div class="stat"><b>${model.cycleLength}</b><p class="muted small">day cycle on average</p></div>
+      <div class="stat"><b>${model.periodLength}</b><p class="muted small">day period on average</p></div>
+    </div>
+    <p class="muted small">${
+      model.confidence === 0
+        ? 'Based on the numbers from setup until two periods have been logged.'
+        : `Learned from ${plural(model.confidence, 'cycle')}${model.confidence < 3 ? ' plus your setup numbers' : ''}, with recent ones counting most.`
+    }</p>
+    ${topSym.length ? `<div class="card"><h2>Most logged symptoms</h2><div class="chips">${topSym.map(([s, n]) => `<span class="chip" style="background:var(--peach);color:var(--peach-text)">${esc(s)} · ${n}</span>`).join('')}</div></div>` : ''}
+    <div class="card"><h2>Periods</h2>${rows.length ? rows.join('') : '<p class="muted">Nothing logged yet.</p>'}</div>
+  </section>`;
+}
+
+// ---------- Settings ----------
+
+function settingsScreen() {
+  const data = store.get();
+  const s = data.settings;
+  const opt = (v, l) => `<option value="${v}" ${s.theme === v ? 'selected' : ''}>${l}</option>`;
+  return `<section class="screen">
+    <div class="header-left"><a class="icon-btn" href="#today" aria-label="Back">${icon.back}</a><h1 style="font-size:22px">Settings</h1></div>
+    <div class="card">
+      <a class="link-btn" href="#notes" style="text-decoration:none">Notes to future me ${icon.chev}</a>
+    </div>
+    <div class="card">
+      <h2>Your data</h2>
+      <p class="muted small">Everything is stored only on this phone. Save a backup now and then, so nothing is lost if the phone is reset.${data.lastBackup ? ` Last backup: ${dayMonth(data.lastBackup.slice(0, 10))}.` : ''}</p>
+      <div class="btn-row"><button class="btn purple small" data-action="backup">Save backup</button>
+      <button class="btn ghost small" data-action="restore">Restore</button></div>
+    </div>
+    <div class="card">
+      <h2>PIN lock</h2>
+      <p class="muted small">Asks for a 4-digit PIN when the app opens. It keeps casual eyes out. If you forget it, the only way back in is to reset the app.</p>
+      ${data.pinHash
+        ? `<button class="btn ghost small" data-action="pin-off">Turn off PIN</button>`
+        : `<button class="btn purple small" data-action="pin-on">Set a PIN</button>`}
+    </div>
+    <div class="card">
+      <label for="theme">Appearance</label>
+      <select id="theme" data-input="theme" style="min-height:48px;border-radius:14px;border:1.5px solid var(--line);background:var(--note-bg);padding:0 12px;font-size:16px">
+        ${opt('auto', 'Match phone')}${opt('light', 'Light')}${opt('dark', 'Dark')}
+      </select>
+    </div>
+    <div class="card">
+      <div class="row" style="padding:0"><div><h2>Show fertile window</h2><p class="muted small">An estimate only. Not reliable as contraception.</p></div>
+      <input type="checkbox" data-input="fertile" ${s.fertile !== false ? 'checked' : ''} style="width:28px;height:28px;accent-color:var(--purple)" aria-label="Show fertile window"></div>
+    </div>
+    <div class="card">
+      <h2>Starting guesses</h2>
+      <p class="muted small">Used until enough periods are logged. Cycle: ${s.cycleLength} days. Period: ${s.periodLength} days.</p>
+      <div class="btn-row">
+        <button class="btn ghost small" data-action="set-num" data-k="cycleLength" data-v="-1">Cycle −</button>
+        <button class="btn ghost small" data-action="set-num" data-k="cycleLength" data-v="1">Cycle +</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn ghost small" data-action="set-num" data-k="periodLength" data-v="-1">Period −</button>
+        <button class="btn ghost small" data-action="set-num" data-k="periodLength" data-v="1">Period +</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Delete everything</h2>
+      <p class="muted small">Removes all logs and notes from this phone. This can't be undone.</p>
+      <button class="btn danger small" data-action="wipe">Delete all data</button>
+    </div>
+    <p class="muted small center">Cycle · private, on-device</p>
+  </section>`;
+}
+
+// ---------- PIN ----------
+
+function keypad(action) {
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'];
+  return `<div class="keypad">${keys
+    .map((k) =>
+      k === ''
+        ? '<span></span>'
+        : `<button data-action="${action}" data-v="${k}" aria-label="${k === '⌫' ? 'Delete' : k}">${k}</button>`
+    )
+    .join('')}</div>`;
+}
+function dots(n) {
+  return `<div class="pin-dots" aria-hidden="true">${[0, 1, 2, 3].map((i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>`;
+}
+
+function lockScreen() {
+  return `<section class="screen" style="justify-content:center;align-items:center;text-align:center">
+    <h1>Enter your PIN</h1>
+    ${dots(ui.pinEntry.length)}
+    <p class="muted small" role="alert" style="min-height:20px">${esc(ui.pinError)}</p>
+    ${keypad('pin-key')}
+    <button class="btn ghost small" data-action="forgot-pin">Forgot PIN</button>
+  </section>`;
+}
+
+function pinSetupScreen() {
+  if (!ui.pinSetup) ui.pinSetup = { stage: 'first', first: '', entry: '' };
+  const s = ui.pinSetup;
+  return `<section class="screen" style="justify-content:center;align-items:center;text-align:center">
+    <h1>${s.stage === 'first' ? 'Choose a 4-digit PIN' : 'Enter it again'}</h1>
+    ${dots(s.entry.length)}
+    <p class="muted small" role="alert" style="min-height:20px">${esc(s.error || '')}</p>
+    ${keypad('pinset-key')}
+    <a class="btn ghost small" href="#settings" style="display:flex;align-items:center;text-decoration:none">Cancel</a>
+  </section>`;
+}
+
+async function pinKey(v) {
+  if (v === '⌫') ui.pinEntry = ui.pinEntry.slice(0, -1);
+  else if (ui.pinEntry.length < 4) ui.pinEntry += v;
+  ui.pinError = '';
+  if (ui.pinEntry.length === 4) {
+    const ok = (await store.hashPin(ui.pinEntry)) === store.get().pinHash;
+    ui.pinEntry = '';
+    if (ok) ui.unlocked = true;
+    else ui.pinError = 'That PIN is not right. Try again.';
+  }
+  render();
+}
+
+async function pinSetKey(v) {
+  const s = ui.pinSetup;
+  if (v === '⌫') s.entry = s.entry.slice(0, -1);
+  else if (s.entry.length < 4) s.entry += v;
+  s.error = '';
+  if (s.entry.length === 4) {
+    if (s.stage === 'first') {
+      s.first = s.entry;
+      s.entry = '';
+      s.stage = 'confirm';
+    } else if (s.entry === s.first) {
+      const hash = await store.hashPin(s.entry);
+      store.update((d) => (d.pinHash = hash));
+      ui.unlocked = true;
+      ui.pinSetup = null;
+      toast('PIN set');
+      go('settings');
+      return;
+    } else {
+      ui.pinSetup = { stage: 'first', first: '', entry: '', error: "Those didn't match. Try again." };
+    }
+  }
+  render();
+}
+
+// ---------- backup ----------
+
+async function backup() {
+  const { blob, name } = store.backupFile();
+  const file = new File([blob], name, { type: 'application/json' });
+  // Download straight to the phone's Downloads folder
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  store.markBackedUp();
+  toast('Backup saved to Downloads');
+  render();
+}
+
+function restore() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'application/json,.json';
+  input.onchange = async () => {
+    const f = input.files[0];
+    if (!f) return;
+    try {
+      const text = await f.text();
+      if (store.hasAnyData() && !confirm('Replace everything in the app with this backup?')) return;
+      store.restoreFrom(text);
+      setupDraft = null;
+      toast('Backup restored');
+      go('today');
+    } catch (e) {
+      toast(e.message || "That file couldn't be read.");
+    }
+  };
+  input.click();
+}
+
+// ---------- events ----------
+
+app.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el) return;
+  const a = el.dataset.action;
+  const v = el.dataset.v;
+  const data = store.get();
+
+  switch (a) {
+    case 'setup-cycle':
+      setupDraft.cycle = Math.min(60, Math.max(15, setupDraft.cycle + Number(v)));
+      render();
+      break;
+    case 'setup-period':
+      setupDraft.period = Math.min(12, Math.max(1, setupDraft.period + Number(v)));
+      render();
+      break;
+    case 'setup-done':
+      finishSetup();
+      break;
+    case 'open-log':
+      ui.draft = null;
+      go('log/' + el.dataset.date);
+      break;
+    case 'quick-period':
+      quickPeriod();
+      break;
+    case 'period-ended':
+      ui.endedToday = todayKey();
+      toast("Noted. Hope you're feeling good");
+      render();
+      break;
+    case 'back':
+      history.length > 1 ? history.back() : go('today');
+      break;
+    case 'pick': {
+      const d = ui.draft;
+      const kind = el.dataset.kind;
+      if (kind === 'flow') d.flow = v;
+      else {
+        const list = kind === 'sym' ? d.symptoms : d.moods;
+        const i = list.indexOf(v);
+        i >= 0 ? list.splice(i, 1) : list.push(v);
+      }
+      render();
+      break;
+    }
+    case 'save-log':
+      saveLog();
+      break;
+    case 'select-day':
+      ui.selected = el.dataset.date;
+      render();
+      break;
+    case 'month': {
+      const [y, m] = ui.calMonth.split('-').map(Number);
+      const d = new Date(y, m - 1 + Number(v), 1, 12);
+      ui.calMonth = toKey(d).slice(0, 7);
+      render();
+      break;
+    }
+    case 'add-note': {
+      const t = document.getElementById('newnote').value.trim();
+      if (!t) return toast('Write something first');
+      store.update((d) => d.notes.push({ id: Date.now().toString(36), text: t, created: new Date().toISOString(), openedAt: null }));
+      toast('Saved for a future day');
+      render();
+      break;
+    }
+    case 'delete-note':
+      if (confirm('Delete this note?')) {
+        store.update((d) => (d.notes = d.notes.filter((n) => n.id !== el.dataset.id)));
+        render();
+      }
+      break;
+    case 'close-surprise':
+      ui.surprise = null;
+      render();
+      break;
+    case 'backup':
+      backup();
+      break;
+    case 'dismiss-backup':
+      store.update((d) => (d.backupNudgeDismissed = todayKey()));
+      render();
+      break;
+    case 'restore':
+      restore();
+      break;
+    case 'pin-on':
+      ui.pinSetup = null;
+      go('pin');
+      break;
+    case 'pin-off':
+      store.update((d) => (d.pinHash = null));
+      toast('PIN turned off');
+      render();
+      break;
+    case 'pin-key':
+      pinKey(v);
+      break;
+    case 'pinset-key':
+      pinSetKey(v);
+      break;
+    case 'forgot-pin':
+      if (confirm('The only way in without the PIN is to reset the app, which deletes everything on this phone. Reset now?')) {
+        store.wipe();
+        ui.unlocked = true;
+        go('today');
+      }
+      break;
+    case 'set-num': {
+      const k = el.dataset.k;
+      const [lo, hi] = k === 'cycleLength' ? [15, 60] : [1, 12];
+      store.update((d) => (d.settings[k] = Math.min(hi, Math.max(lo, d.settings[k] + Number(v)))));
+      render();
+      break;
+    }
+    case 'wipe':
+      if (confirm('Delete all logs and notes from this phone? This cannot be undone.')) {
+        store.wipe();
+        go('today');
+      }
+      break;
+    case 'install':
+      ui.installPrompt?.prompt();
+      ui.installPrompt = null;
+      render();
+      break;
+    case 'update-now':
+      ui.waitingWorker?.postMessage('update-now');
+      break;
+  }
+});
+
+app.addEventListener('input', (e) => {
+  const k = e.target.dataset.input;
+  if (k === 'note' && ui.draft) ui.draft.note = e.target.value;
+  if (k === 'setup-last' && e.target.value) setupDraft.last = e.target.value > todayKey() ? todayKey() : e.target.value;
+});
+app.addEventListener('change', (e) => {
+  const k = e.target.dataset.input;
+  if (k === 'theme') {
+    store.update((d) => (d.settings.theme = e.target.value));
+    render();
+  }
+  if (k === 'fertile') {
+    store.update((d) => (d.settings.fertile = e.target.checked));
+  }
+});
+
+// ---------- install + updates ----------
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  ui.installPrompt = e;
+  render();
+});
+window.addEventListener('appinstalled', () => {
+  ui.installPrompt = null;
+  render();
+});
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    const watch = (w) => {
+      if (!w) return;
+      w.addEventListener('statechange', () => {
+        if (w.state === 'installed' && navigator.serviceWorker.controller) {
+          ui.waitingWorker = w;
+          render();
+        }
+      });
+    };
+    if (reg.waiting && navigator.serviceWorker.controller) {
+      ui.waitingWorker = reg.waiting;
+      render();
+    }
+    reg.addEventListener('updatefound', () => watch(reg.installing));
+    // Check for a new version each time the app comes back to the front
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reg.update().catch(() => {});
+    });
+  });
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloading) return;
+    reloading = true;
+    location.reload();
+  });
+}
+
+// Re-lock when the app has been in the background for a while
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+  else if (store.get().pinHash && hiddenAt && Date.now() - hiddenAt > 60000) {
+    ui.unlocked = false;
+    render();
+  } else if (route().name === 'today') render(); // refresh the date if the day changed
+});
+
+render();
