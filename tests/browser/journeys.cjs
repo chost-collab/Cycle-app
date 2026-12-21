@@ -1,0 +1,575 @@
+// Clicks through the main journeys like she would, and checks the results.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { S } = require('./data.cjs');
+
+let URL = '';
+// The Today screen's main card (the newer layout) or the older cycle ring
+const TODAY = '.today-card, .ring';
+const KEY = 'cycle-app-data-v1';
+const results = [];
+const ok = (name, cond, detail = '') => results.push({ name, pass: !!cond, detail });
+
+async function fresh(browser, { data, time = '2026-12-21T10:00:00Z', w = 412, h = 940, hash = '', query = '' } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, timezoneId: 'Europe/London', serviceWorkers: 'block', acceptDownloads: true });
+  await ctx.clock.install({ time: new Date(time) });
+  const page = await ctx.newPage();
+  page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(e.message));
+  page.on('dialog', (d) => (page.onDialog ? page.onDialog(d) : d.accept()));
+  await page.goto(URL);
+  if (data) await page.evaluate(([k, d]) => localStorage.setItem(k, JSON.stringify(d)), [KEY, data]);
+  else await page.evaluate((k) => localStorage.removeItem(k), KEY);
+  await page.goto(URL + query + hash);
+  await page.reload();
+  await page.waitForSelector('.screen');
+  return { ctx, page };
+}
+// The Log pop-up: answer each of the 4 steps (anything left out is skipped), then Save
+async function logSteps(page, { flow, symptoms = [], moods = [], extras = [], note } = {}) {
+  await page.waitForSelector('.sheet');
+  if (flow) await page.click(`.sheet [data-kind="flow"][data-v="${flow}"]`);
+  await page.click('[data-action="sheet-next"]');
+  for (const x of symptoms) await page.click(`.sheet [data-kind="sym"][data-v="${x}"]`);
+  await page.click('[data-action="sheet-next"]');
+  for (const x of moods) await page.click(`.sheet [data-kind="mood"][data-v="${x}"]`);
+  await page.click('[data-action="sheet-next"]');
+  for (const x of extras) await page.click(`.sheet [data-kind="extra"][data-v="${x}"]`);
+  if (note !== undefined) {
+    if (!(await page.$('#note'))) await page.click('[data-action="sheet-note"]');
+    await page.fill('#note', note);
+  }
+  await page.click('[data-action="sheet-next"]'); // Save
+  await page.waitForTimeout(150);
+}
+const sheetStep = (page) => page.getAttribute('.sheet-dots', 'aria-label').catch(() => null);
+const stored = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
+const text = (page) => page.locator('#app').innerText();
+
+module.exports = async function journeys(browser, baseURL) {
+  URL = baseURL;
+  results.length = 0;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cycle-journeys-'));
+
+  const setupTo = async (page, last) => {
+    await page.click('[data-action="gift-skip"]');
+    await page.click('[data-action="setup-next"]');
+    if (last) await page.fill('#last', last);
+    await page.click('[data-action="setup-next"]');
+  };
+  // 1. Gift form, then setup with a last-period date, then Today shows predictions
+  {
+    const { ctx, page } = await fresh(browser);
+    await page.click('[data-action="gift-done"]');
+    ok('gift form: asks for their name before continuing', (await page.locator('.toast').innerText().catch(() => '')).includes('name'));
+    await page.fill('#g-name', 'Sam');
+    await page.fill('#g-from', 'Alex');
+    await page.fill('#g-msg', 'Happy Christmas <3');
+    await page.click('[data-action="gift-done"]');
+    let t = await text(page);
+    ok('welcome shows her name, the giver and the message', t.includes('Welcome, Sam') && t.includes('Alex') && t.includes('Happy Christmas <3'), t.slice(0, 200));
+    await page.click('[data-action="setup-next"]');
+    await page.fill('#last', '2026-12-10');
+    await page.click('[data-action="setup-next"]');
+    await page.click('[data-action="setup-cycle"][data-v="1"]');
+    await page.click('[data-action="setup-next"]');
+    await page.click('[data-action="setup-period"][data-v="-1"]');
+    await page.click('[data-action="setup-back"]');
+    t = await text(page);
+    ok('Back keeps her answer (cycle still 29)', t.includes('29'), t.slice(0, 200));
+    await page.click('[data-action="setup-next"]');
+    await page.click('[data-action="setup-next"]');
+    await page.waitForSelector(TODAY);
+    const d = await stored(page);
+    const periodDays = Object.keys(d.days).filter((k) => d.days[k].period).sort();
+    ok('setup saves 4 estimated period days from 10 Dec', periodDays.join() === '2026-12-10,2026-12-11,2026-12-12,2026-12-13', periodDays.join());
+    ok('setup saves cycle 29 / period 4', d.settings.cycleLength === 29 && d.settings.periodLength === 4);
+    t = await text(page);
+    ok('Today greets by name and shows day 12 of the cycle', t.includes('Sam') && /Day\s*12\b/.test(t), t.slice(0, 200));
+    ok('no script errors (setup)', !page.errors.length, page.errors.join());
+    await ctx.close();
+  }
+
+  // 2. Setup with today's date as last period start: nothing assumed, app asks
+  {
+    const { ctx, page } = await fresh(browser);
+    await setupTo(page, '2026-12-21');
+    await page.click('[data-action="setup-next"]');
+    await page.click('[data-action="setup-next"]');
+    await page.waitForTimeout(200);
+    const t = await text(page);
+    ok('setup with today as start: shows "No periods logged yet"', t.includes('No periods logged yet'), t.slice(0, 200));
+    await ctx.close();
+  }
+
+  // 3. Setup with a future date typed in is clamped to today; "I don't remember" works
+  {
+    const { ctx, page } = await fresh(browser);
+    await setupTo(page, '2027-01-05');
+    await page.click('[data-action="setup-next"]');
+    await page.click('[data-action="setup-next"]');
+    await page.waitForTimeout(200);
+    const d = await stored(page);
+    ok('future last-period date does not create future period days', d.setupDone && !Object.keys(d.days).some((k) => k > '2026-12-21'), Object.keys(d.days).join());
+    await ctx.close();
+    const b = await fresh(browser);
+    await b.page.click('[data-action="gift-skip"]');
+    await b.page.click('[data-action="setup-next"]');
+    await b.page.click('[data-action="setup-unsure"]');
+    await b.page.click('[data-action="setup-next"]');
+    await b.page.click('[data-action="setup-next"]');
+    await b.page.waitForTimeout(200);
+    ok('"I don\'t remember" finishes setup with no period days', (await text(b.page)).includes('No periods logged yet'));
+    await b.ctx.close();
+  }
+
+  // 4. Quick log, then the next day "Still on your period?" -> It's ended
+  {
+    const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] } });
+    await page.click('[data-action="quick-period"]');
+    let t = await text(page);
+    ok('quick log: Period day 1', t.includes('Period day 1'), t.slice(0, 200));
+    await ctx.clock.setSystemTime(new Date('2026-12-22T09:00:00Z'));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    t = await text(page);
+    ok('next day: asks "Still on your period?"', t.includes('Still on your period?'), t.slice(0, 300));
+    await page.click('[data-action="period-ended"]');
+    t = await text(page);
+    ok('after "It\'s ended": offers Log period started', t.includes('Log period started') && !t.includes('Still on your period?'), t.slice(0, 300));
+    await page.reload();
+    await page.waitForSelector('.screen');
+    t = await text(page);
+    ok('after reopening the app the same day, it does not ask again', !t.includes('Still on your period?'), t.slice(0, 300));
+    await ctx.close();
+  }
+
+  // 5. Log pop-up: all four steps, then change it, then the ways of closing
+  {
+    const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] } });
+    await page.goto(URL + '#log/2026-12-21');
+    await logSteps(page, { flow: 'Heavy', symptoms: ['Cramps'], moods: ['Calm'], extras: ['SocialAlone', 'WorkoutRest'], note: 'hot water bottle' });
+    let d = await stored(page);
+    const e = d.days['2026-12-21'];
+    ok('Log pop-up saves bleeding, symptom, mood, extras and note', e && e.period && e.flow === 'Heavy' && e.symptoms[0] === 'Cramps' && e.moods[0] === 'Calm' && e.social === 'SocialAlone' && e.workout === 'WorkoutRest' && e.note === 'hot water bottle', JSON.stringify(e));
+    ok('after Save, the pop-up closes on Today', !(await page.isVisible('.sheet')) && ['', '#today'].includes(await page.evaluate(() => location.hash)) && (await page.isVisible(TODAY)), await page.evaluate(() => location.hash));
+    const chips = (await page.locator('.sticker-chip').allInnerTexts()).join('|');
+    ok('Today shows the logged answers as sticker chips', chips.includes('Cramps') && chips.includes('Calm') && chips.includes('Me time'), chips);
+    await page.goto(URL + '#log/2026-12-21');
+    await page.click('.sheet [data-kind="flow"][data-v="None"]');
+    await page.click('.sheet-x');
+    await page.waitForTimeout(150);
+    d = await stored(page);
+    ok('closing with X saves the change (None keeps symptoms, no longer a period day)', d.days['2026-12-21'] && !d.days['2026-12-21'].period && d.days['2026-12-21'].symptoms.length === 1, JSON.stringify(d.days['2026-12-21']));
+    await page.goto(URL + '#log/2026-12-21');
+    await page.click('.sheet [data-kind="flow"][data-v="Spotting"]');
+    await page.click('.sheet-dim', { position: { x: 20, y: 20 } });
+    await page.waitForTimeout(150);
+    d = await stored(page);
+    ok('tapping outside saves; Spotting is not a period day', d.days['2026-12-21']?.flow === 'Spotting' && !d.days['2026-12-21'].period, JSON.stringify(d.days['2026-12-21']));
+    await page.goto(URL + '#log/2026-12-20');
+    await page.click('.sheet [data-kind="flow"][data-v="Light"]');
+    await page.goBack();
+    await page.waitForTimeout(150);
+    d = await stored(page);
+    ok('phone Back closes the pop-up and saves', !(await page.isVisible('.sheet')) && d.days['2026-12-20']?.flow === 'Light', JSON.stringify(d.days['2026-12-20']));
+    await page.goto(URL + '#log/2026-12-19');
+    await page.click('.sheet [data-kind="flow"][data-v="Heavy"]');
+    await page.click('[data-action="sheet-back"]'); // "Skip all" on step 1
+    await page.waitForTimeout(150);
+    d = await stored(page);
+    ok('Skip all closes without saving', !(await page.isVisible('.sheet')) && !d.days['2026-12-19'], JSON.stringify(d.days['2026-12-19']));
+    await page.goto(URL + '#log/2026-12-21');
+    await page.click('[data-action="sheet-next"]');
+    await page.click('[data-action="sheet-back"]');
+    ok('Back goes to the previous step', (await sheetStep(page)) === 'Step 1 of 4', await sheetStep(page));
+    await page.click('.sheet-x');
+    await ctx.close();
+  }
+
+  // 5a. Old logs with Spotting as a symptom move it to bleeding
+  {
+    const old = JSON.parse(JSON.stringify(S.typical));
+    old.days['2026-12-15'] = { period: false, flow: null, symptoms: ['Spotting', 'Cramps'], moods: [], note: '' };
+    old.days['2026-11-25'] = { ...old.days['2026-11-25'], symptoms: ['Spotting'] };
+    const { ctx, page } = await fresh(browser, { data: old });
+    const d = await stored(page);
+    const a = d.days['2026-12-15'];
+    const b = d.days['2026-11-25'];
+    ok('old Spotting symptom becomes Spotting bleeding', a.flow === 'Spotting' && !a.symptoms.includes('Spotting') && a.symptoms.includes('Cramps') && !a.period, JSON.stringify(a));
+    ok('old Spotting on a period day keeps the period flow', b.period && b.flow !== 'Spotting' && !b.symptoms.includes('Spotting'), JSON.stringify(b));
+    await ctx.close();
+  }
+
+  // 5b. Today quick buttons open the Log pop-up on their own step
+  {
+    const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] }, w: 360, h: 740 });
+    for (const [label, step] of [['Flow', 1], ['Symptoms', 2], ['Mood', 3], ['Note', 4]]) {
+      await page.goto(URL + '#today');
+      await page.locator('.quick button', { hasText: label }).click();
+      await page.waitForSelector('.sheet');
+      ok(`Today "${label}" button opens the Log pop-up at step ${step}`, (await sheetStep(page)) === `Step ${step} of 4`, await sheetStep(page));
+      if (label === 'Note') ok('Note opens with the note box ready to type in', await page.evaluate(() => document.activeElement?.id === 'note'));
+      await page.click('.sheet-x');
+      await page.waitForTimeout(100);
+    }
+    await ctx.close();
+  }
+
+  // 6. Log pop-up for a future date, or a nonsense date, falls back to today
+  {
+    const { ctx, page } = await fresh(browser, { data: S.typical, hash: '#log/2027-02-01' });
+    ok('future log date falls back to today', (await page.locator('.sheet-date').innerText().catch(() => '')) === 'Today');
+    await page.click('.sheet-x');
+    await page.goto(URL + '#log/banana');
+    ok('nonsense log date falls back to today', (await page.locator('.sheet-date').innerText().catch(() => '')) === 'Today');
+    await ctx.close();
+  }
+
+  // 7. Calendar: month navigation across year end, select day, log past day
+  {
+    const { ctx, page } = await fresh(browser, { data: S.typical, hash: '#calendar' });
+    await page.click('[data-action="month"][data-v="1"]');
+    let t = await text(page);
+    ok('calendar next month: January 2027', t.includes('January 2027'));
+    const predicted = await page.$$eval('.cal-day.predicted', (els) => els.map((e) => e.dataset.date));
+    ok('January shows predicted period 19-23 Jan', predicted.join() === '2027-01-19,2027-01-20,2027-01-21,2027-01-22,2027-01-23', predicted.join());
+    await page.click('[data-action="month"][data-v="-1"]');
+    await page.click('[data-action="month"][data-v="-1"]');
+    t = await text(page);
+    ok('calendar back two months: November 2026', t.includes('November 2026'));
+    await page.click('[data-date="2026-11-24"]');
+    t = await text(page);
+    ok('selecting 24 Nov shows "period" and Edit', t.includes('period') && t.includes('Edit this day'), t.slice(-300));
+    await page.click('[data-action="open-log"]');
+    await page.waitForSelector('.sheet');
+    const q = await page.locator('#sheet-q').innerText();
+    ok('Edit this day opens the Log pop-up over the Calendar, asking about that day', q.includes('that day') && (await page.isVisible('.cal-grid')), q);
+    await page.click('.sheet-x');
+    // future day has no log button
+    await page.click('[data-action="month"][data-v="1"]');
+    await page.click('[data-date="2026-12-28"]');
+    t = await text(page);
+    ok('future day: no log button', !t.includes('Log this day') && !t.includes('Edit this day'));
+    await ctx.close();
+  }
+
+  // 8. Notes: add, surprise at most once per period, unopened first
+  {
+    const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] }, hash: '#notes' });
+    await page.fill('#newnote', 'Be kind to yourself');
+    await page.click('[data-action="add-note"]');
+    let d = await stored(page);
+    ok('note saved', d.notes.length === 1 && d.notes[0].text === 'Be kind to yourself');
+    let t = await text(page);
+    ok('notes screen: 1 note waiting, text hidden', t.includes('1 note waiting') && !t.includes('Be kind to yourself'));
+    await page.evaluate(() => (Math.random = () => 0));
+    await page.goto(URL + '#today');
+    await page.click('[data-action="quick-period"]');
+    ok('surprise note appears when logging period start (forced chance)', await page.isVisible('.overlay'));
+    await page.click('[data-action="close-surprise"]');
+    // log again same period via log screen: should not show again
+    await page.goto(URL + '#log/2026-12-21');
+    await logSteps(page, { flow: 'Heavy' });
+    ok('no second surprise in the same period', !(await page.isVisible('.overlay')));
+    d = await stored(page);
+    ok('note marked opened', !!d.notes[0].openedAt);
+    await page.goto(URL + '#notes');
+    t = await text(page);
+    ok('opened note listed under Already opened', t.includes('Already opened') && t.includes('Be kind to yourself'));
+    await ctx.close();
+  }
+
+  // 8b. Android back while surprise is open
+  {
+    const { ctx, page } = await fresh(browser, { data: S.surprise, hash: '#calendar' });
+    await page.goto(URL + '#today');
+    await page.evaluate(() => (Math.random = () => 0));
+    await page.click('[data-action="quick-period"]');
+    await page.goBack();
+    await page.waitForTimeout(200);
+    ok('pressing Back closes the note pop-up', !(await page.isVisible('.overlay')), 'overlay still showing after Back');
+    await ctx.close();
+  }
+
+  // 8c. "Feeling good today?" note prompt, a few days after a period ends, once per period
+  {
+    const { ctx, page } = await fresh(browser, { data: S.fertile }); // period ended 9 days ago
+    let t = await text(page);
+    ok('note prompt shows a few days after her period ends', t.includes('Feeling good today?'));
+    await page.click('[data-action="note-nudge"][data-v="later"]');
+    t = await text(page);
+    ok('"Not now" hides the note prompt', !t.includes('Feeling good today?'));
+    await page.reload();
+    await page.waitForSelector('.screen');
+    ok('note prompt stays hidden after reopening', !(await text(page)).includes('Feeling good today?'));
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await fresh(browser, { data: S.fertile, hash: '#calendar' });
+    await page.goto(URL + '#today');
+    await page.click('[data-action="note-nudge"][data-v="write"]');
+    await page.waitForTimeout(200);
+    ok('"Write a note" opens Notes to future me', (await text(page)).includes('Notes to future me'));
+    await page.click('[data-action="back"]');
+    await page.waitForTimeout(200);
+    const t = await text(page);
+    ok('Back from Notes returns to Today, prompt gone', (await page.evaluate(() => location.hash)) === '#today' && !t.includes('Feeling good today?'), await page.evaluate(() => location.hash));
+    await ctx.close();
+  }
+  for (const [label, data, when] of [['during a period', S.onPeriod, '2026-12-21T10:00:00Z'], ['more than 10 days after', S.typical, '2026-12-21T10:00:00Z'], ['2 days after', S.fertile, '2026-12-14T10:00:00Z']]) {
+    const { ctx, page } = await fresh(browser, { data, time: when });
+    ok(`note prompt does not show ${label}`, !(await text(page)).includes('Feeling good today?'));
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await fresh(browser, { data: S.surprise });
+    await page.evaluate(() => (Math.random = () => 0));
+    await page.click('[data-action="quick-period"]');
+    await page.click('[data-action="close-surprise"][data-v="write"]');
+    await page.waitForTimeout(200);
+    ok('"Write one for future me" on the note pop-up opens Notes and closes the pop-up', (await text(page)).includes('Notes to future me') && !(await page.isVisible('.overlay')));
+    await ctx.close();
+  }
+
+  // 9. PIN: set, lock on reopen, wrong PIN, right PIN
+  {
+    const { ctx, page } = await fresh(browser, { data: S.typical, hash: '#settings' });
+    await page.click('[data-action="pin-on"]');
+    for (const k of '1234') await page.click(`[data-action="pinset-key"][data-v="${k}"]`);
+    for (const k of '1234') await page.click(`[data-action="pinset-key"][data-v="${k}"]`);
+    await page.waitForTimeout(100);
+    let d = await stored(page);
+    ok('PIN saved (as a hash)', d.pinHash && d.pinHash.length === 64);
+    await page.reload();
+    await page.waitForSelector('.screen');
+    let t = await text(page);
+    ok('reopening asks for PIN', t.includes('Enter your PIN'));
+    for (const k of '1111') await page.click(`[data-action="pin-key"][data-v="${k}"]`);
+    await page.waitForTimeout(100);
+    t = await text(page);
+    ok('wrong PIN shows message', t.includes('That PIN is not right'));
+    for (const k of '1234') await page.click(`[data-action="pin-key"][data-v="${k}"]`);
+    await page.waitForTimeout(100);
+    t = await text(page);
+    ok('right PIN unlocks', !t.includes('Enter your PIN'));
+    // background for 2 minutes -> locks
+    await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+    await ctx.clock.fastForward(120000);
+    await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
+    t = await text(page);
+    ok('locks again after 2 minutes in the background', t.includes('Enter your PIN'));
+    // mismatch on setup
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await fresh(browser, { data: S.typical, hash: '#pin' });
+    for (const k of '1234') await page.click(`[data-action="pinset-key"][data-v="${k}"]`);
+    for (const k of '9999') await page.click(`[data-action="pinset-key"][data-v="${k}"]`);
+    await page.waitForTimeout(100);
+    const t = await text(page);
+    const d = await stored(page);
+    ok("mismatched PIN confirm: says they didn't match and saves nothing", t.includes("didn't match") && !d.pinHash);
+    await ctx.close();
+  }
+  // Forgot PIN: cancel keeps data, accept wipes
+  {
+    const { ctx, page } = await fresh(browser, { data: S.pin });
+    page.onDialog = (dl) => dl.dismiss();
+    await page.click('[data-action="forgot-pin"]');
+    let d = await stored(page);
+    ok('Forgot PIN, then Cancel: data kept', d && Object.keys(d.days).length > 0);
+    page.onDialog = (dl) => dl.accept();
+    await page.click('[data-action="forgot-pin"]');
+    await page.waitForTimeout(100);
+    const t = await text(page);
+    ok('Forgot PIN, then OK: data wiped, back to the start', /Welcome|Setting this up/.test(t) && Object.keys((await stored(page))?.days || {}).length === 0, t.slice(0, 120));
+    await ctx.close();
+  }
+
+  // 10. Backup and restore round trip
+  {
+    const { ctx, page } = await fresh(browser, { data: S.longText, hash: '#settings' });
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="backup"]')]);
+    const file = path.join(tmp, dl.suggestedFilename());
+    await dl.saveAs(file);
+    ok('backup file name', /^cycle-backup-2026-12-21\.json$/.test(dl.suggestedFilename()), dl.suggestedFilename());
+    const before = await stored(page);
+    ok('backup records last backup date', !!before.lastBackup);
+    await ctx.close();
+
+    const b = await fresh(browser);
+    const [chooser] = await Promise.all([b.page.waitForEvent('filechooser'), b.page.click('[data-action="restore"]')]);
+    await chooser.setFiles(file);
+    await b.page.waitForSelector(TODAY);
+    const after = await stored(b.page);
+    ok('restore on a fresh phone brings back every day and note', JSON.stringify(after.days) === JSON.stringify(before.days) && after.notes.length === before.notes.length);
+    ok('restore keeps settings and name', after.settings.cycleLength === before.settings.cycleLength && after.profile.name === before.profile.name);
+    await b.ctx.close();
+
+    // Restore over existing data, cancel
+    const c = await fresh(browser, { data: S.typical, hash: '#settings' });
+    c.page.onDialog = (dl) => dl.dismiss();
+    const [ch2] = await Promise.all([c.page.waitForEvent('filechooser'), c.page.click('[data-action="restore"]')]);
+    await ch2.setFiles(file);
+    await c.page.waitForTimeout(300);
+    const kept = await stored(c.page);
+    ok('restore cancelled: current data kept', JSON.stringify(kept.days) === JSON.stringify(S.typical.days));
+    await c.ctx.close();
+
+    // Wrong files
+    for (const [label, content] of [['a random JSON file', '{"hello":1}'], ['a broken file', 'not json at all'], ['a backup with empty days', '{"app":"cycle-app","days":null}'], ['a photo', '\u0089PNG....']]) {
+      const f = path.join(tmp, 'bad-' + label.replace(/\W/g, '') + '.json');
+      fs.writeFileSync(f, content);
+      const x = await fresh(browser, { data: S.typical, hash: '#settings' });
+      const [ch] = await Promise.all([x.page.waitForEvent('filechooser'), x.page.click('[data-action="restore"]')]);
+      await ch.setFiles(f);
+      await x.page.waitForTimeout(400);
+      const toast = await x.page.locator('.toast').innerText().catch(() => '');
+      const still = await stored(x.page);
+      let usable = true;
+      try { await x.page.goto(URL + '#today'); await x.page.waitForSelector(TODAY, { timeout: 2000 }); } catch { usable = false; }
+      ok(`restoring ${label}: friendly message, data untouched, app still works`, !!toast && JSON.stringify(still.days) === JSON.stringify(S.typical.days) && usable && !x.page.errors.length, `toast="${toast}" errors=${x.page.errors.join('; ')} usable=${usable}`);
+      await x.ctx.close();
+    }
+  }
+
+  // 11. Gift link
+  {
+    const { ctx, page } = await fresh(browser, { query: '?name=Sam&from=Alex&msg=Happy%20Christmas%20%3Cb%3Ehi%3C%2Fb%3E' });
+    const t = await text(page);
+    const u = await page.evaluate(() => location.href);
+    ok('gift link: welcome uses name and shows message', t.includes('Welcome, Sam') && t.includes('A little gift from Alex') && t.includes('Happy Christmas <b>hi</b>'), t.slice(0, 200));
+    ok('gift link details removed from the address bar', !u.includes('name=') && !u.includes('msg='), u);
+    await ctx.close();
+  }
+
+  // 12. Backup reminder: shows after 30 days without backup, Later hides for 30 days
+  {
+    const { ctx, page } = await fresh(browser, { data: S.nudge });
+    let t = await text(page);
+    ok('backup reminder shows', t.includes('Time for a backup'));
+    await page.click('[data-action="dismiss-backup"]');
+    t = await text(page);
+    ok('Later hides the reminder', !t.includes('Time for a backup'));
+    await ctx.close();
+  }
+
+  // 13. Delete all data
+  {
+    const { ctx, page } = await fresh(browser, { data: S.typical, hash: '#settings' });
+    page.onDialog = (dl) => dl.dismiss();
+    await page.click('[data-action="wipe"]');
+    ok('Delete all, Cancel: data kept', Object.keys((await stored(page)).days).length > 0);
+    page.onDialog = (dl) => dl.accept();
+    await page.click('[data-action="wipe"]');
+    await page.waitForTimeout(100);
+    const tt = await text(page);
+    ok('Delete all, OK: back to the start', /Welcome|Setting this up/.test(tt), tt.slice(0, 120));
+    await ctx.close();
+  }
+
+  // 14. Log pop-up left open past midnight still saves to the day it showed
+  {
+    const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] }, time: '2026-12-21T23:59:00Z', hash: '#log' });
+    await page.waitForSelector('.sheet');
+    await ctx.clock.setSystemTime(new Date('2026-12-22T00:01:00Z'));
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.click('.sheet [data-kind="flow"][data-v="Light"]');
+    ok('the choice still shows as picked after midnight', (await page.getAttribute('.sheet [data-kind="flow"][data-v="Light"]', 'aria-pressed')) === 'true');
+    await page.click('.sheet-x');
+    await page.waitForTimeout(150);
+    const d = await stored(page);
+    ok('Log pop-up left open past midnight saves to the day it showed (21 Dec)', d.days['2026-12-21']?.period && !d.days['2026-12-22'], Object.keys(d.days).filter((k) => k > '2026-12-19').join());
+    await ctx.close();
+  }
+
+  // 15. Phase button on Today: right phase each day of a cycle, and its info pop-up
+  {
+    const ORDER = ['Menstrual', 'Follicular', 'Ovulatory', 'Luteal'];
+    let ovDay = 0; // likely ovulation day, read from the strip while the fertile window is on
+    const walk = async (fertileOn) => {
+      const all = JSON.parse(JSON.stringify(S.fertile)); // periods start 18 Aug, 15 Sep, 13 Oct, 10 Nov, 8 Dec
+      all.settings.fertile = fertileOn;
+      all.notes = [];
+      all.lastBackup = '2027-03-01T10:00:00.000Z';
+      const { ctx, page } = await fresh(browser, { data: all });
+      const seen = [];
+      const wrong = [];
+      for (let d = 1; d <= 57; d++) {
+        const day = new Date(Date.UTC(2026, 11, 8 + d - 1, 10));
+        const key = day.toISOString().slice(0, 10);
+        const data = { ...all, days: Object.fromEntries(Object.entries(all.days).filter(([k]) => k <= key)) };
+        await ctx.clock.setFixedTime(day);
+        await page.evaluate(([k, x]) => localStorage.setItem(k, JSON.stringify(x)), [KEY, data]);
+        await page.goto(URL + '#today');
+        await page.reload();
+        await page.waitForSelector('.screen');
+        const shown = await page.evaluate(() => ({
+          phase: document.querySelector('.phase-btn')?.textContent.replace(/\s*i$/, '').replace(/ phase$/, '') || null,
+          strip: document.querySelector('[aria-label^="Cycle strip"]')?.getAttribute('aria-label') || '',
+          period: !!document.querySelector('[data-action="period-ended"]') || /On your period/.test(document.querySelector('.today-card .pill')?.textContent || ''),
+        }));
+        const today = +(shown.strip.match(/today is day (\d+)/) || [])[1];
+        const ov = fertileOn ? +(shown.strip.match(/likely ovulation day (\d+)/) || [])[1] : ovDay;
+        if (fertileOn && d === 14) ovDay = ov;
+        seen.push(shown.phase);
+        if (today !== d && d <= 56) wrong.push(`day ${d}: strip says today is day ${today}`);
+        let want;
+        if (d > 56) want = null;
+        else if (d <= 5) want = 'Menstrual';
+        else if (fertileOn && Math.abs(d - ov) <= 1) want = 'Ovulatory';
+        else want = d <= ov ? 'Follicular' : 'Luteal';
+        if (shown.phase !== want) wrong.push(`day ${d} (ovulation day ${ov}): shows ${shown.phase}, expected ${want}`);
+      }
+      const order = seen.filter(Boolean).map((x) => ORDER.indexOf(x));
+      const forwards = order.every((x, i) => i === 0 || x >= order[i - 1]);
+      await ctx.close();
+      return { seen, wrong, forwards };
+    };
+    let r = await walk(true);
+    ok('phase on each day of a 28-day cycle: Menstrual, Follicular, Ovulatory (3 days around ovulation), Luteal', !r.wrong.length, r.wrong.slice(0, 4).join('; '));
+    ok('phase only ever moves forwards through the cycle', r.forwards, r.seen.join(','));
+    ok('Ovulatory shows on exactly 3 days', r.seen.filter((x) => x === 'Ovulatory').length === 3, r.seen.join(','));
+    ok('no phase shown once the cycle is over twice its usual length', r.seen[56] === null && r.seen[55] === 'Luteal', `day 56: ${r.seen[55]}, day 57: ${r.seen[56]}`);
+    r = await walk(false);
+    ok('fertile window turned off: never says Ovulatory', !r.seen.includes('Ovulatory') && !r.wrong.length, r.wrong.slice(0, 3).join('; ') || r.seen.join(','));
+
+    // Ovulatory centre matches the calendar's "likely ovulation" day
+    {
+      const { ctx, page } = await fresh(browser, { data: { ...S.fertile, notes: [] }, hash: '#calendar' });
+      const calOv = await page.getAttribute('.cal-day[aria-label*="likely ovulation"], [data-action="select-day"][aria-label*="likely ovulation"]', 'aria-label').catch(() => '');
+      await page.goto(URL + '#today');
+      const strip = await page.getAttribute('[aria-label^="Cycle strip"]', 'aria-label');
+      const ov = +(strip.match(/likely ovulation day (\d+)/) || [])[1];
+      const ovDate = new Date(Date.UTC(2026, 11, 8 + ov - 1)).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+      ok('Today strip and Calendar agree on the likely ovulation day', calOv.includes(ovDate), `calendar: "${calOv}", strip: day ${ov} (${ovDate})`);
+      await ctx.close();
+    }
+
+    // The info pop-up
+    const { ctx, page } = await fresh(browser, { data: { ...S.onPeriod, notes: [] }, hash: '#calendar' });
+    await page.goto(URL + '#today');
+    const btn = (await page.textContent('.phase-btn')).replace(/\s*i$/, '').trim();
+    await page.click('.phase-btn');
+    let title = await page.textContent('.phase-card h1').catch(() => '');
+    ok('phase button opens a pop-up about that phase', (await page.isVisible('.phase-card')) && title.trim() === btn, `button "${btn}", pop-up "${title}"`);
+    ok('phase pop-up explains the phase and has a "Got it" button', (await page.textContent('.phase-card')).length > 80 && (await page.isVisible('.phase-card [data-action="close-phase"]')));
+    ok('phase pop-up puts focus on "Got it"', (await page.evaluate(() => document.activeElement?.textContent.trim())) === 'Got it');
+    await page.click('.phase-card p >> nth=1');
+    ok('tapping inside the phase pop-up keeps it open', await page.isVisible('.phase-card'));
+    await page.click('.phase-card [data-action="close-phase"]');
+    ok('"Got it" closes the phase pop-up', !(await page.isVisible('.phase-card')));
+    await page.click('.phase-btn');
+    await page.mouse.click(8, 8); // the dimmed area above the card
+    ok('tapping outside the phase pop-up closes it', !(await page.isVisible('.phase-card')));
+    await page.click('.phase-btn');
+    await page.goBack();
+    await page.waitForTimeout(200);
+    ok('pressing Back closes the phase pop-up', !(await page.isVisible('.phase-card')));
+    ok('no script errors around the phase pop-up', !page.errors.length, page.errors.join('; '));
+    await ctx.close();
+  }
+
+  return results;
+};
