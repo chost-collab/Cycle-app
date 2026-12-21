@@ -95,7 +95,7 @@ export function learn(days, settings) {
   const sd = stdDev(recentCycles);
   let spread;
   if (recentCycles.length === 0) spread = 3;
-  else if (recentCycles.length < 3) spread = Math.max(2, Math.round(sd ?? 3));
+  else if (recentCycles.length < 3) spread = Math.min(7, Math.max(2, Math.round(sd ?? 3)));
   else spread = Math.min(7, Math.max(1, Math.round(sd)));
 
   // Period length: completed periods only (not one still in progress today).
