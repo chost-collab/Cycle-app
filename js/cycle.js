@@ -59,6 +59,12 @@ function weightedMean(values) {
   return sum / weight;
 }
 
+export function median(values) {
+  const s = [...values].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
 function stdDev(values) {
   if (values.length < 2) return null;
   const mean = values.reduce((a, b) => a + b, 0) / values.length;
@@ -75,8 +81,11 @@ export function learn(days, settings) {
     const len = diffDays(periods[i - 1].start, periods[i].start);
     if (len >= 15 && len <= 60) cycles.push(len); // ignore obvious mistakes
   }
-  const recentCycles = cycles.slice(-6);
   const guessCycle = settings.cycleLength || 28;
+  // A gap about twice her usual cycle is almost always a period that wasn't logged: leave it out.
+  const ref = cycles.length >= 3 ? median(cycles) : guessCycle;
+  const usable = cycles.filter((c) => c <= ref * 1.6);
+  const recentCycles = usable.slice(-6);
 
   // With fewer than 3 real cycles, her setup guess still counts as one cycle.
   const pool = recentCycles.length < 3 ? [guessCycle, ...recentCycles] : recentCycles;
@@ -99,7 +108,7 @@ export function learn(days, settings) {
     weightedMean(recentLengths.length < 2 ? [guessPeriod, ...recentLengths] : recentLengths)
   );
 
-  return { periods, cycles, cycleLength, periodLength, spread, confidence: recentCycles.length };
+  return { periods, cycles, cycleLength, periodLength, spread, confidence: recentCycles.length, missedGapOver: ref * 1.6 };
 }
 
 // Everything the screens need for one day ("today" by default).

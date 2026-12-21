@@ -76,17 +76,27 @@ export function markBackedUp() {
 
 export function restoreFrom(text) {
   const parsed = JSON.parse(text);
-  if (!parsed || parsed.app !== 'cycle-app' || typeof parsed.days !== 'object') {
+  const plain = (o) => o && typeof o === 'object' && !Array.isArray(o);
+  if (!plain(parsed) || parsed.app !== 'cycle-app' || !plain(parsed.days) ||
+      (parsed.notes !== undefined && !Array.isArray(parsed.notes)) ||
+      (parsed.settings !== undefined && !plain(parsed.settings))) {
     throw new Error('This file is not a Cycle backup.');
   }
   delete parsed.app;
-  data = { ...empty(), ...parsed, setupDone: true };
+  const base = empty();
+  data = { ...base, ...parsed, settings: { ...base.settings, ...(parsed.settings || {}) }, notes: parsed.notes || [], setupDone: true };
   save();
 }
 
-export function wipe() {
+// Deletes all logs and notes. The gift details (names, message) stay unless everything is asked for.
+export function wipe(keepGift = true) {
+  const profile = data.profile;
   localStorage.removeItem(KEY);
   data = empty();
+  if (keepGift && profile && profile.name) {
+    data.profile = profile;
+    save();
+  }
 }
 
 // ---- PIN ----

@@ -87,7 +87,7 @@ button { cursor: pointer; }
 
 h1 { margin: 0; font-size: 26px; font-weight: 800; }
 h2 { margin: 0; font-size: 17px; font-weight: 800; }
-p { margin: 0; }
+p { margin: 0; overflow-wrap: anywhere; }
 .muted { color: var(--muted); }
 .small { font-size: 14px; }
 .center { text-align: center; }
@@ -130,7 +130,7 @@ p { margin: 0; }
 
 /* ---------- Today ---------- */
 .ring-card { align-items: center; text-align: center; padding: 24px 18px; gap: 12px; }
-.ring { position: relative; width: 220px; height: 220px; }
+.ring { position: relative; width: min(220px, 100%); aspect-ratio: 1; }
 .ring svg { width: 100%; height: 100%; }
 .ring-inner {
   position: absolute; inset: 0; display: flex; flex-direction: column;
@@ -149,7 +149,7 @@ p { margin: 0; }
 
 .quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .quick button {
-  height: 74px; border: none; border-radius: 20px; background: var(--card);
+  min-height: 74px; padding: 6px 2px; overflow-wrap: anywhere; text-align: center; border: none; border-radius: 20px; background: var(--card);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
   font-size: 13px; font-weight: 700;
 }
@@ -223,8 +223,8 @@ label { font-size: 16px; font-weight: 800; }
 
 /* ---------- Overlay (note surprise, PIN) ---------- */
 .overlay {
-  position: fixed; inset: 0; background: var(--overlay); z-index: 20;
-  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  position: fixed; inset: 0; background: var(--overlay); z-index: 20; overflow-y: auto;
+  display: flex; flex-direction: column; justify-content: safe center; align-items: center;
   padding: 24px; gap: 16px;
 }
 .overlay .card { width: 100%; max-width: 420px; align-items: center; text-align: center; padding: 28px 24px; gap: 14px; }
@@ -234,8 +234,8 @@ label { font-size: 16px; font-weight: 800; }
 .pin-dots { display: flex; gap: 14px; justify-content: center; }
 .pin-dots i { width: 16px; height: 16px; border-radius: 8px; border: 2px solid var(--purple); }
 .pin-dots i.on { background: var(--purple); }
-.keypad { display: grid; grid-template-columns: repeat(3, 72px); gap: 14px; justify-content: center; }
-.keypad button { height: 72px; border-radius: 36px; border: none; background: var(--card); font-size: 26px; font-weight: 800; }
+.keypad { display: grid; grid-template-columns: repeat(3, min(72px, 24vw)); gap: min(14px, 3vw); justify-content: center; }
+.keypad button { aspect-ratio: 1; border-radius: 50%; border: none; background: var(--card); font-size: 26px; font-weight: 800; }
 
 /* ---------- Nav ---------- */
 nav.tabs {
@@ -261,7 +261,8 @@ nav.tabs a[aria-current='page'] { color: var(--pink-strong); font-weight: 800; }
 @media (max-width: 380px) and (max-height: 520px) {
   .screen { padding: 12px 12px 84px; gap: 10px; }
   .hide-compact { display: none !important; }
-  .header { display: none; }
+  .today-header { position: absolute; top: 6px; right: 6px; z-index: 5; }
+  .today-header .icon-btn { width: 40px; height: 40px; }
   .ring { width: 100px; height: 100px; }
   .ring-big { font-size: 32px; }
   .ring-inner .small { font-size: 11px; }

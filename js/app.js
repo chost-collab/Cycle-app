@@ -90,6 +90,7 @@ function go(hash) {
 }
 window.addEventListener('hashchange', () => {
   ui.draft = null;
+  ui.surprise = null;
   render();
   window.scrollTo(0, 0);
 });
@@ -122,7 +123,10 @@ function render() {
     withNav = true;
     switch (r.name) {
       case 'calendar': html = calendarScreen(); break;
-      case 'log': html = logScreen(r.arg || todayKey()); break;
+      case 'log':
+        if (!r.arg) history.replaceState(null, '', '#log/' + todayKey()); // pin the day, so midnight can't swap it
+        html = logScreen(r.arg || todayKey());
+        break;
       case 'history': html = historyScreen(); break;
       case 'settings': html = settingsScreen(); withNav = false; break;
       case 'notes': html = notesScreen(); withNav = false; break;
@@ -299,6 +303,9 @@ function todayScreen() {
     if (p.onPeriod) {
       headline = `Period day ${p.periodDay}`;
       sub = `Look after yourself today`;
+    } else if (p.cycleDay > p.cycleLength * 2) {
+      headline = "Haven't logged in a while?";
+      sub = 'Log your latest period and predictions will catch up';
     } else if (p.late > 0) {
       headline = `Period ${plural(p.late, 'day')} later than expected`;
       sub = `Cycles vary, so this is often nothing to worry about`;
@@ -339,7 +346,7 @@ function todayScreen() {
     action = `<div class="card"><h2>Still on your period?</h2>
       <div class="btn-row"><button class="btn small" data-action="quick-period">Yes, log today</button>
       <button class="btn ghost small" data-action="period-ended">It's ended</button></div></div>`;
-    if (ui.endedToday === today) action = `<button class="btn" data-action="quick-period">Log period started</button>`;
+    if (data.endedOn === today) action = `<button class="btn" data-action="quick-period">Log period started</button>`;
   } else {
     action = `<button class="btn" data-action="quick-period">Log period started</button>`;
   }
@@ -375,10 +382,10 @@ function todayScreen() {
     .join('');
 
   return `<section class="screen">
-    <div class="header">
+    <div class="header today-header">
       <div class="hide-compact"><p class="muted small" style="font-weight:600">${longDate(today)}</p>
         <h1>${hour()}${(data.profile || {}).name ? ', ' + esc(data.profile.name) : ''}</h1></div>
-      <a class="icon-btn hide-compact" href="#settings" aria-label="Settings">${icon.gear}</a>
+      <a class="icon-btn" href="#settings" aria-label="Settings">${icon.gear}</a>
     </div>
     ${banners}
     ${main}
@@ -514,8 +521,8 @@ function saveLog() {
       };
   });
   ui.draft = null;
-  toast('Saved');
   if (isPeriod && date === todayKey()) maybeSurprise();
+  if (!ui.surprise) toast('Saved');
   go('today');
 }
 
@@ -525,8 +532,8 @@ function quickPeriod() {
     const e = data.days[today] || {};
     data.days[today] = { ...e, period: true, flow: e.flow || 'Medium', symptoms: e.symptoms || [], moods: e.moods || [], note: e.note || '' };
   });
-  toast('Period logged for today');
   maybeSurprise();
+  if (!ui.surprise) toast('Period logged for today');
   render();
 }
 
@@ -588,7 +595,7 @@ function notesScreen() {
             .map(
               (n) => `<div class="opened"><p style="white-space:pre-wrap">“${esc(n.text)}”</p>
           <div class="row" style="padding:0"><p class="muted small" style="font-weight:600">Opened ${dayMonth(n.openedAt.slice(0, 10))}</p>
-          <button class="btn ghost small" style="min-height:36px;flex:0" data-action="delete-note" data-id="${n.id}">Delete</button></div></div>`
+          <button class="btn ghost small" style="flex:0" data-action="delete-note" data-id="${n.id}">Delete</button></div></div>`
             )
             .join('')}</div>`
         : ''
@@ -609,7 +616,7 @@ function historyScreen() {
     const cycle = next ? diffDays(pr.start, next.start) : null;
     rows.push(`<div class="row"><div><b>${dayMonth(pr.start)} ${pr.start.slice(0, 4)}</b>
       <p class="muted small">Period ${plural(pr.length, 'day')}</p></div>
-      <p class="muted">${cycle ? `${cycle}-day cycle` : 'Current cycle'}</p></div>`);
+      <p class="muted">${!cycle ? 'Current cycle' : cycle > model.missedGapOver ? 'Gap (a period was likely not logged)' : `${cycle}-day cycle`}</p></div>`);
   }
   const symCount = {};
   Object.values(data.days).forEach((d) => (d.symptoms || []).forEach((s) => (symCount[s] = (symCount[s] || 0) + 1)));
@@ -684,7 +691,7 @@ function settingsScreen() {
     </div>
     <div class="card">
       <h2>Delete everything</h2>
-      <p class="muted small">Removes all logs and notes from this phone. This can't be undone.</p>
+      <p class="muted small">Removes all logs, notes and settings from this phone. This can't be undone.</p>
       <button class="btn danger small" data-action="wipe">Delete all data</button>
     </div>
     <p class="muted small center">Cycle · private, on-device</p>
@@ -854,7 +861,7 @@ app.addEventListener('click', (e) => {
       quickPeriod();
       break;
     case 'period-ended':
-      ui.endedToday = todayKey();
+      store.update((d) => (d.endedOn = todayKey()));
       toast("Noted. Hope you're feeling good");
       render();
       break;
@@ -956,6 +963,7 @@ app.addEventListener('click', (e) => {
       render();
       break;
     case 'update-now':
+      updateRequested = true;
       ui.waitingWorker?.postMessage('update-now');
       break;
   }
@@ -996,6 +1004,7 @@ window.addEventListener('appinstalled', () => {
   render();
 });
 
+let updateRequested = false;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then((reg) => {
     if (!reg) return;
@@ -1020,7 +1029,8 @@ if ('serviceWorker' in navigator) {
   }).catch(() => {});
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloading) return;
+    // Only reload when she tapped "Tap to refresh", never on the very first open.
+    if (reloading || !updateRequested) return;
     reloading = true;
     location.reload();
   });
