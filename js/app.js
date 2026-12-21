@@ -369,7 +369,7 @@ const PHASES = {
   menstrual: ['Menstrual phase', 'Days 1 to about 5',
     "The lining of the womb sheds, which is the bleeding. Oestrogen and progesterone are at their lowest, so tiredness, cramps and low energy are common."],
   follicular: ['Follicular phase', 'From the period until ovulation',
-    'Rising oestrogen helps an egg mature in the ovary, and the womb lining starts to build up again. Energy and mood often lift during these days. (It technically begins on day 1, alongside the period.)'],
+    'Rising oestrogen helps an egg mature in the ovary, and the womb lining starts to build up again. Energy and mood often lift during these days.'],
   ovulatory: ['Ovulatory phase', 'Around the middle of the cycle',
     'A surge of luteinising hormone (LH) makes the ovary release an egg, which lives for about a day. This is the most fertile time of the cycle.'],
   luteal: ['Luteal phase', 'From ovulation until the next period',
@@ -391,7 +391,6 @@ function phaseInfo() {
       <h1 id="phase-title" style="font-size:24px">${name}</h1>
       <p class="muted small" style="margin-top:-8px;font-weight:700">${when}</p>
       <p style="text-align:left">${text}</p>
-      <p class="muted small" style="text-align:left">Days are estimates from your logs, and every body is a little different.</p>
       <button class="btn purple" style="width:100%" data-action="close-phase">Got it</button>
     </div>
   </div>`;
