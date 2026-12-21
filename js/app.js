@@ -101,6 +101,11 @@ window.addEventListener('hashchange', () => {
   ui.surprise = null;
   render();
   window.scrollTo(0, 0);
+  // Quick buttons on Today jump straight to their part of the Log screen
+  if (ui.scrollTo) {
+    document.getElementById(ui.scrollTo)?.scrollIntoView({ block: 'start' });
+    ui.scrollTo = null;
+  }
 });
 
 function nav(current) {
@@ -381,12 +386,12 @@ function todayScreen() {
   }
 
   const quick = [
-    ['Flow', 'Medium'],
-    ['Mood', 'Happy'],
-    ['Symptoms', 'Cramps'],
-    ['Note', 'Note'],
+    ['Flow', 'Medium', 'sec-flow'],
+    ['Symptoms', 'Cramps', 'sec-sym'],
+    ['Mood', 'Happy', 'sec-mood'],
+    ['Note', 'Note', 'sec-note'],
   ]
-    .map(([l, k]) => `<button data-action="open-log" data-date="${today}">${k ? sticker(k, 'quick-sticker') : '<span class="blob" style="background:#dce7f5"></span>'}${l}</button>`)
+    .map(([l, k, sec]) => `<button data-action="open-log" data-date="${today}" data-section="${sec}">${k ? sticker(k, 'quick-sticker') : '<span class="blob" style="background:#dce7f5"></span>'}${l}</button>`)
     .join('');
   const te = data.days[today];
   const todayTags = [];
@@ -509,10 +514,10 @@ function logScreen(date) {
       </div>
       <button class="btn purple small" style="flex-shrink:0" data-action="save-log">Save</button>
     </div>
-    <div class="card"><h2>Period flow</h2><div class="tiles">${pick('flow', FLOWS, [d.flow])}</div></div>
-    <div class="card"><h2>Symptoms</h2><div class="tiles">${pick('sym', SYMPTOMS, d.symptoms)}</div></div>
-    <div class="card"><h2>Mood</h2><div class="tiles">${pick('mood', MOODS, d.moods)}</div></div>
-    <div class="card"><label for="note" style="display:flex;align-items:center;gap:8px">${sticker('Note', 'quick-sticker')}Note</label>
+    <div class="card" id="sec-flow"><h2>Period flow</h2><div class="tiles">${pick('flow', FLOWS, [d.flow])}</div></div>
+    <div class="card" id="sec-sym"><h2>Symptoms</h2><div class="tiles">${pick('sym', SYMPTOMS, d.symptoms)}</div></div>
+    <div class="card" id="sec-mood"><h2>Mood</h2><div class="tiles">${pick('mood', MOODS, d.moods)}</div></div>
+    <div class="card" id="sec-note"><label for="note" style="display:flex;align-items:center;gap:8px">${sticker('Note', 'quick-sticker')}Note</label>
       <textarea id="note" data-input="note" placeholder="Anything else to remember…">${esc(d.note)}</textarea></div>
     <button class="btn purple" data-action="save-log">Save</button>
   </section>`;
@@ -869,6 +874,7 @@ app.addEventListener('click', (e) => {
       break;
     case 'open-log':
       ui.draft = null;
+      ui.scrollTo = el.dataset.section || null;
       go('log/' + el.dataset.date);
       break;
     case 'quick-period':
