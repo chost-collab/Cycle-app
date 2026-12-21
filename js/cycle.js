@@ -83,7 +83,8 @@ export function learn(days, settings) {
   }
   const guessCycle = settings.cycleLength || 28;
   // A gap about twice her usual cycle is almost always a period that wasn't logged: leave it out.
-  const ref = cycles.length >= 3 ? median(cycles) : guessCycle;
+  // Early on, trust her own shortest cycle over the setup guess, so a naturally long cycle is not mistaken for a gap.
+  const ref = cycles.length >= 3 ? median(cycles) : Math.max(guessCycle, Math.min(...cycles, guessCycle * 10));
   const usable = cycles.filter((c) => c <= ref * 1.6);
   const recentCycles = usable.slice(-6);
 
