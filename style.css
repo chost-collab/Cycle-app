@@ -109,6 +109,10 @@ p { margin: 0; overflow-wrap: break-word; }
 
 .header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .header-left { display: flex; align-items: center; gap: 12px; }
+.today-header { flex-wrap: nowrap; align-items: flex-start; }
+.today-header > div { min-width: 0; }
+.today-header .icon-btn { color: var(--purple); }
+[data-theme='dark'] .today-header .icon-btn { color: #c9b2ec; }
 
 .icon-btn {
   width: 44px; height: 44px; border-radius: 22px; border: none;
