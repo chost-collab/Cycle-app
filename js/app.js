@@ -384,7 +384,7 @@ function todayScreen() {
     ['Flow', 'Medium'],
     ['Mood', 'Happy'],
     ['Symptoms', 'Cramps'],
-    ['Note', null],
+    ['Note', 'Note'],
   ]
     .map(([l, k]) => `<button data-action="open-log" data-date="${today}">${k ? sticker(k, 'quick-sticker') : '<span class="blob" style="background:#dce7f5"></span>'}${l}</button>`)
     .join('');
@@ -471,7 +471,7 @@ function calendarScreen() {
       <h2>${sel === today ? 'Today, ' : ''}${shortDate(sel)}</h2>
       ${facts.length ? `<p class="muted">${facts.join(' · ')}</p>` : ''}
       ${tags.length ? `<div class="chips">${tags.join('')}</div>` : ''}
-      ${entry?.note ? `<p style="white-space:pre-wrap">${esc(entry.note)}</p>` : ''}
+      ${entry?.note ? `<div style="display:flex;gap:8px;align-items:flex-start">${sticker('Note', 'chip-sticker')}<p style="white-space:pre-wrap">${esc(entry.note)}</p></div>` : ''}
       ${p.hasData && !p.onPeriod ? `<p class="muted">Next period expected around <b style="color:var(--text)">${shortDate(p.nextStart)}</b></p>` : ''}
       ${sel <= today ? `<button class="btn purple small" data-action="open-log" data-date="${sel}">${entry ? 'Edit this day' : 'Log this day'}</button>` : ''}
     </div>
@@ -512,7 +512,7 @@ function logScreen(date) {
     <div class="card"><h2>Period flow</h2><div class="tiles">${pick('flow', FLOWS, [d.flow])}</div></div>
     <div class="card"><h2>Symptoms</h2><div class="tiles">${pick('sym', SYMPTOMS, d.symptoms)}</div></div>
     <div class="card"><h2>Mood</h2><div class="tiles">${pick('mood', MOODS, d.moods)}</div></div>
-    <div class="card"><label for="note">Note</label>
+    <div class="card"><label for="note" style="display:flex;align-items:center;gap:8px">${sticker('Note', 'quick-sticker')}Note</label>
       <textarea id="note" data-input="note" placeholder="Anything else to remember…">${esc(d.note)}</textarea></div>
     <button class="btn purple" data-action="save-log">Save</button>
   </section>`;
