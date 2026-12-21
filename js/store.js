@@ -8,7 +8,7 @@ const empty = () => ({
   setupDone: false,
   profile: { name: '', from: '', msg: '' },
   settings: { cycleLength: 28, periodLength: 5, theme: 'auto', fertile: true },
-  days: {}, // 'YYYY-MM-DD' -> { period, flow, symptoms: [], moods: [], note }
+  days: {}, // 'YYYY-MM-DD' -> { period, flow, symptoms: [], moods: [], social, libido, workout, note }
   notes: [], // { id, text, created, openedAt }
   noteShownForPeriod: null, // start date of the period a note was last shown in
   pinHash: null,
@@ -16,7 +16,24 @@ const empty = () => ({
   backupNudgeDismissed: null,
 });
 
+// Spotting used to be a symptom; it is now a flow choice (and never a period day).
+function migrate(d) {
+  let changed = false;
+  for (const k of Object.keys(d.days || {})) {
+    const e = d.days[k];
+    if (e && Array.isArray(e.symptoms) && e.symptoms.includes('Spotting')) {
+      e.symptoms = e.symptoms.filter((x) => x !== 'Spotting');
+      if (!e.period && (!e.flow || e.flow === 'None')) e.flow = 'Spotting';
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 let data = load();
+if (migrate(data)) {
+  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* keep going */ }
+}
 
 function load() {
   try {
@@ -85,6 +102,7 @@ export function restoreFrom(text) {
   delete parsed.app;
   const base = empty();
   data = { ...base, ...parsed, settings: { ...base.settings, ...(parsed.settings || {}) }, notes: parsed.notes || [], setupDone: true };
+  migrate(data);
   save();
 }
 
