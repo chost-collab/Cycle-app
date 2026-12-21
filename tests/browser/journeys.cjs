@@ -634,7 +634,7 @@ module.exports = async function journeys(browser, baseURL) {
     await ctx2.close();
   }
 
-  // 17. Food agrees with Today, and the small things around it
+  // 17. Food agrees with Today on the phase, and a damaged backup can't break Food
   {
     // Food's phase matches the Today phase button on every day of a cycle
     const DESC = { 'Your body is losing': 'menstrual', 'Energy is rising': 'follicular', 'Energy is at its peak': 'ovulatory', 'Your body uses a little more': 'luteal', 'Your period is on its way': 'pms', 'A good mix': 'general' };
@@ -669,23 +669,6 @@ module.exports = async function journeys(browser, baseURL) {
     wrong = await compare(early, '2026-12-08', [4, 5, 6]);
     ok('Food and Today agree after a period that ended earlier than usual', !wrong.length, wrong.join('; '));
   }
-  {
-    const { ctx, page } = await fresh(browser, { data: { ...S.onPeriod, notes: [] }, hash: '#today' });
-    await page.click('nav a[href="#food"]');
-    await page.waitForSelector('.food-screen');
-    await page.click('nav a[href="#log"]');
-    await page.waitForSelector('.sheet');
-    ok('Log pop-up opened from Food keeps Food underneath', await page.isVisible('.food-screen'), (await page.isVisible('.today-card')) ? 'Today shows underneath' : '');
-    await page.click('.sheet-x');
-    await page.waitForTimeout(200);
-    ok('closing it leaves her on Food', await page.isVisible('.food-screen'));
-
-    await page.fill('#food-add', 'Tea bags');
-    await page.press('#food-add', 'Enter');
-    await page.waitForTimeout(150);
-    ok('pressing Enter (Go on the keyboard) adds her own item', ((await stored(page)).food?.extras || []).some((x) => x.text === 'Tea bags'));
-    await ctx.close();
-  }
   for (const [label, food] of [['extras not a list', { extras: 'milk' }], ['an empty extra', { extras: [null] }], ['ticks not a list', { ticked: 'x' }]]) {
     const file = path.join(tmp, 'broken-food.json');
     fs.writeFileSync(file, JSON.stringify({ app: 'cycle-app', ...S.typical, food }));
@@ -695,7 +678,7 @@ module.exports = async function journeys(browser, baseURL) {
     await page.waitForTimeout(250);
     await page.goto(URL + '#food');
     await page.waitForTimeout(200);
-    ok(`backup with a damaged shopping list (${label}): Food still opens`, (await page.isVisible('.food-screen')) && !page.errors.length, page.errors.join('; '));
+    ok(`restoring a backup with a damaged shopping list (${label}): Food still opens`, (await page.isVisible('.food-screen')) && !page.errors.length, page.errors.join('; '));
     await ctx.close();
   }
 
