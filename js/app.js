@@ -192,6 +192,7 @@ function render() {
   const keepScroll = oldBody && ui.sheet && oldBody.dataset.step === String(ui.sheet.step) ? oldBody.scrollTop : 0;
   app.innerHTML = html;
   document.body.classList.toggle('no-scroll', !!app.querySelector('.sheet'));
+  fixStrip();
   const body = app.querySelector('.sheet-body');
   if (body) body.scrollTop = keepScroll;
   if (body && ui.sheet.focus) {
@@ -368,12 +369,36 @@ function cycleStrip(p, data, fertileOn) {
     : '';
   const label = `Cycle strip: period days 1 to ${perLen}${fertileOn ? `, fertile days ${fStart} to ${Math.min(L, ov + 1)}, likely ovulation day ${ov}` : ''}, today is day ${p.cycleDay}`;
   return `<div class="strip${fertileOn ? '' : ' no-ov'}">
-    <div class="mk" style="left:${at(day)}" aria-hidden="true">${EXTRAS.BearMarker || `<svg viewBox="-16 -18 32 32">${BEAR_FACE}</svg>`}</div>
+    <div class="mk" style="left:clamp(16px, ${at(day)}, calc(100% - 16px))" aria-hidden="true">${EXTRAS.BearMarker || `<svg viewBox="-16 -18 32 32">${BEAR_FACE}</svg>`}</div>
     <div class="bar" role="img" aria-label="${label}">${seg(1, perLen, 'pe', 'Period')}${fertile}</div>
     <div class="ends hide-compact" aria-hidden="true"><span>Day 1</span><span>Day ${L}</span></div>
     ${fertileOn ? `<div class="ovl" style="left:${at(ov)}" aria-hidden="true">Ovulation</div>` : ''}
   </div>`;
 }
+
+// Keep the strip's labels apart at big text sizes: the Ovulation label stays inside the
+// card, and a Day 1 / Day N end label it would touch is hidden.
+function fixStrip() {
+  const strip = app.querySelector('.strip');
+  // A segment too narrow for its word (short cycles at big text) drops the word
+  strip?.querySelectorAll('.bar > .pe, .bar > .fe').forEach((e) => {
+    e.classList.remove('no-text');
+    if (e.textContent && e.scrollWidth > e.clientWidth + 1) e.classList.add('no-text');
+  });
+  const ovl = strip && strip.querySelector('.ovl');
+  if (!ovl) return;
+  ovl.style.marginLeft = '0px';
+  const s = strip.getBoundingClientRect();
+  let r = ovl.getBoundingClientRect();
+  const shift = r.left < s.left ? s.left - r.left : r.right > s.right ? s.right - r.right : 0;
+  if (shift) { ovl.style.marginLeft = shift + 'px'; r = ovl.getBoundingClientRect(); }
+  strip.querySelectorAll('.ends span').forEach((e) => {
+    e.style.visibility = '';
+    const b = e.getBoundingClientRect();
+    if (b.width && b.right + 6 > r.left && b.left - 6 < r.right) e.style.visibility = 'hidden';
+  });
+}
+window.addEventListener('resize', fixStrip);
 
 function buddyCard(phase) {
   const hello = 'Hi there';
