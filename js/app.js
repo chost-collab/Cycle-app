@@ -168,48 +168,86 @@ function giftCard() {
 let setupDraft = null;
 function setupScreen() {
   const prof = store.get().profile || {};
-  if (!setupDraft) setupDraft = { last: '', cycle: 28, period: 5, name: prof.name || '' };
+  if (!setupDraft) {
+    setupDraft = {
+      step: prof.name || prof.from ? 'welcome' : 'gift',
+      name: prof.name || '', from: prof.from || '', msg: prof.msg || '',
+      last: '', unsure: false, cycle: 28, period: 5,
+    };
+  }
   const s = setupDraft;
-  return `<section class="screen">
-    ${giftCard()}
-    <div style="padding-top:12px"><h1>${prof.name ? `Welcome, ${esc(prof.name)}` : 'Welcome'}</h1>
-      <p class="muted" style="margin-top:6px;line-height:1.5">A private period tracker. Everything you log stays on this phone and is never sent anywhere.</p></div>
-    <div class="card">
-      <label for="name">What should the app call you?</label>
-      <input type="text" id="name" value="${esc(s.name)}" autocomplete="given-name" data-input="setup-name" placeholder="Your name (optional)">
-    </div>
-    <div class="card">
-      <label for="last">When did your last period start?</label>
-      <input type="date" id="last" value="${s.last}" max="${todayKey()}" data-input="setup-last">
-      <p class="muted small">Don't remember? Leave it blank and just log your next period when it starts.</p>
-    </div>
-    <div class="card">
-      <h2>How long is your cycle, usually?</h2>
-      <p class="muted small">From the first day of one period to the first day of the next. Not sure? Leave it at 28. The app learns your real pattern as you go.</p>
-      <div class="stepper">
-        <button class="icon-btn" style="background:var(--lilac-soft);color:var(--text)" data-action="setup-cycle" data-v="-1" aria-label="Shorter">−</button>
-        <output aria-live="polite">${s.cycle}</output><span class="muted">days</span>
-        <button class="icon-btn" style="background:var(--lilac-soft);color:var(--text)" data-action="setup-cycle" data-v="1" aria-label="Longer">+</button>
-      </div>
-    </div>
-    <div class="card">
-      <h2>And your period usually lasts</h2>
-      <div class="stepper">
-        <button class="icon-btn" style="background:var(--lilac-soft);color:var(--text)" data-action="setup-period" data-v="-1" aria-label="Fewer days">−</button>
-        <output aria-live="polite">${s.period}</output><span class="muted">days</span>
-        <button class="icon-btn" style="background:var(--lilac-soft);color:var(--text)" data-action="setup-period" data-v="1" aria-label="More days">+</button>
-      </div>
-    </div>
-    <button class="btn" data-action="setup-done">Start</button>
-    <button class="btn ghost small" data-action="restore">Restore from a backup file</button>
-  </section>`;
+  const stepper = (action, value) => `<div class="stepper" style="justify-content:center">
+      <button class="icon-btn" style="background:var(--lilac-soft);color:var(--text);width:56px;height:56px;border-radius:28px;font-size:24px" data-action="${action}" data-v="-1" aria-label="Fewer days">−</button>
+      <output aria-live="polite" style="font-size:44px">${value}</output>
+      <button class="icon-btn" style="background:var(--lilac-soft);color:var(--text);width:56px;height:56px;border-radius:28px;font-size:24px" data-action="${action}" data-v="1" aria-label="More days">+</button>
+    </div><p class="muted center">days</p>`;
+  const steps = ['last', 'cycle', 'period'];
+  const idx = steps.indexOf(s.step);
+  const progress = idx < 0 ? '' : `<div class="pin-dots" aria-label="Question ${idx + 1} of 3">${steps
+    .map((_, i) => `<i class="${i <= idx ? 'on' : ''}"></i>`).join('')}</div>`;
+  const nav = (nextLabel = 'Next') => `<div class="btn-row" style="margin-top:auto">
+      <button class="btn ghost" data-action="setup-back">Back</button>
+      <button class="btn" data-action="setup-next">${nextLabel}</button></div>`;
+  const q = (title, body) => `<section class="screen" style="min-height:100vh">
+      <div style="padding-top:8px">${progress}</div>
+      <div style="display:flex;flex-direction:column;gap:14px;margin-top:24px">${title}${body}</div>`;
+
+  switch (s.step) {
+    case 'gift':
+      return `<section class="screen" style="min-height:100vh">
+        <div style="padding-top:12px"><h1>Setting this up as a gift?</h1>
+          <p class="muted" style="margin-top:6px;line-height:1.5">Fill this in before you hand the phone over. It's saved only on this phone.</p></div>
+        <div class="card"><label for="g-name">Their name</label>
+          <input type="text" id="g-name" value="${esc(s.name)}" data-input="setup-name" autocomplete="off"></div>
+        <div class="card"><label for="g-from">Your name</label>
+          <input type="text" id="g-from" value="${esc(s.from)}" data-input="setup-from" autocomplete="off"></div>
+        <div class="card"><label for="g-msg">A message for them (optional)</label>
+          <textarea id="g-msg" data-input="setup-msg" style="min-height:96px">${esc(s.msg)}</textarea></div>
+        <button class="btn" data-action="gift-done">Continue</button>
+        <button class="btn ghost small" data-action="gift-skip">Skip, I'm setting it up for myself</button>
+        <button class="btn ghost small" data-action="restore">Restore from a backup file</button>
+      </section>`;
+    case 'welcome':
+      return `<section class="screen" style="min-height:100vh;justify-content:center;text-align:center;align-items:center;gap:20px">
+        <div class="heart" style="width:96px;height:96px;border-radius:48px">${icon.heart}</div>
+        <h1 style="font-size:32px">${s.name ? `Welcome, ${esc(s.name)}` : 'Welcome'}</h1>
+        ${s.from ? `<p class="muted" style="font-weight:700">A little gift from ${esc(s.from)}, made just for you</p>` : ''}
+        ${s.msg ? `<div class="card" style="width:100%"><p class="note-text" style="font-size:17px">${esc(s.msg)}</p></div>` : ''}
+        <p class="muted" style="line-height:1.5;max-width:320px">A private period tracker. Everything you log stays on this phone and is never sent anywhere.</p>
+        <button class="btn" style="width:100%;margin-top:12px" data-action="setup-next">Let's begin</button>
+      </section>`;
+    case 'last':
+      return q(`<h1>When did your last period start?</h1>`, `
+        <input type="date" id="last" aria-label="Start date of your last period" value="${s.last}" max="${todayKey()}" data-input="setup-last" style="font-size:20px;padding:16px">
+        <button class="btn ghost small" data-action="setup-unsure">I don't remember</button>
+        <p class="muted small">No problem if not. Just log your next period when it starts.</p>`) + nav() + '</section>';
+    case 'cycle':
+      return q(`<h1>How long is your cycle, usually?</h1>`, `
+        <p class="muted" style="line-height:1.5">From the first day of one period to the first day of the next. Not sure? Leave it at 28. The app learns your real pattern as you go.</p>
+        ${stepper('setup-cycle', s.cycle)}`) + nav() + '</section>';
+    case 'period':
+      return q(`<h1>How many days does your period usually last?</h1>`, `
+        <p class="muted" style="line-height:1.5">A rough guess is fine.</p>
+        ${stepper('setup-period', s.period)}`) + nav("All set") + '</section>';
+  }
+  return '';
+}
+
+const SETUP_ORDER = ['gift', 'welcome', 'last', 'cycle', 'period'];
+function setupMove(dir) {
+  const s = setupDraft;
+  let i = SETUP_ORDER.indexOf(s.step) + dir;
+  if (i >= SETUP_ORDER.length) return finishSetup();
+  if (i < 1 && dir < 0) i = (store.get().profile || {}).name || s.name ? 1 : 0; // don't send her back to the gift form
+  s.step = SETUP_ORDER[Math.max(0, i)];
+  render();
 }
 
 function finishSetup() {
   const s = setupDraft;
   const today = todayKey();
   store.update((d) => {
-    d.profile = { ...(d.profile || {}), name: s.name.trim() };
+    d.profile = { ...(d.profile || {}), name: s.name.trim().slice(0, 40), from: s.from.trim().slice(0, 40), msg: s.msg.trim().slice(0, 600) };
     d.settings.cycleLength = s.cycle;
     d.settings.periodLength = s.period;
     // Mark her last period on the calendar so predictions have a starting point.
@@ -787,8 +825,26 @@ app.addEventListener('click', (e) => {
       setupDraft.period = Math.min(12, Math.max(1, setupDraft.period + Number(v)));
       render();
       break;
-    case 'setup-done':
-      finishSetup();
+    case 'setup-next':
+      setupMove(1);
+      break;
+    case 'setup-back':
+      setupMove(-1);
+      break;
+    case 'setup-unsure':
+      setupDraft.last = '';
+      setupMove(1);
+      break;
+    case 'gift-done':
+      if (!setupDraft.name.trim()) return toast('Add their name first');
+      store.update((d) => (d.profile = { name: setupDraft.name.trim().slice(0, 40), from: setupDraft.from.trim().slice(0, 40), msg: setupDraft.msg.trim().slice(0, 600) }));
+      setupDraft.step = 'welcome';
+      render();
+      break;
+    case 'gift-skip':
+      setupDraft.name = setupDraft.from = setupDraft.msg = '';
+      setupDraft.step = 'welcome';
+      render();
       break;
     case 'open-log':
       ui.draft = null;
@@ -909,6 +965,8 @@ app.addEventListener('input', (e) => {
   const k = e.target.dataset.input;
   if (k === 'note' && ui.draft) ui.draft.note = e.target.value;
   if (k === 'setup-name') setupDraft.name = e.target.value;
+  if (k === 'setup-from') setupDraft.from = e.target.value;
+  if (k === 'setup-msg') setupDraft.msg = e.target.value;
   if (k === 'setup-last') setupDraft.last = !e.target.value ? '' : e.target.value > todayKey() ? todayKey() : e.target.value;
 });
 app.addEventListener('change', (e) => {
