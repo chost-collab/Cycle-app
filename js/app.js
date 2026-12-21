@@ -127,6 +127,7 @@ function render() {
       case 'settings': html = settingsScreen(); withNav = false; break;
       case 'notes': html = notesScreen(); withNav = false; break;
       case 'pin': html = pinSetupScreen(); withNav = false; break;
+      case 'gift': html = `<section class="screen"><div class="header-left"><a class="icon-btn" href="#settings" aria-label="Back">${icon.back}</a></div>${giftCard()}</section>`; withNav = false; break;
       default: html = todayScreen();
     }
     if (withNav) html += nav(r.name === 'log' ? 'log' : r.name in { calendar: 1, history: 1 } ? r.name : 'today');
@@ -138,13 +139,45 @@ function render() {
 
 // ---------- setup ----------
 
+// ---------- personal touches (from the link she was sent; saved on her phone only) ----------
+
+function readGiftLink() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('name') && !q.has('from') && !q.has('msg')) return;
+  store.update((d) => {
+    d.profile = { ...(d.profile || {}) };
+    if (q.get('name')) d.profile.name = q.get('name').slice(0, 40);
+    if (q.get('from')) d.profile.from = q.get('from').slice(0, 40);
+    if (q.get('msg')) d.profile.msg = q.get('msg').slice(0, 600);
+  });
+  // Tidy the address bar so the details aren't left in the link
+  history.replaceState(null, '', location.pathname + location.hash);
+}
+
+function giftCard() {
+  const p = store.get().profile || {};
+  if (!p.from && !p.msg) return '';
+  return `<div class="card" style="align-items:center;text-align:center;gap:12px;padding:24px 20px">
+    <div class="heart">${icon.heart}</div>
+    ${p.from ? `<p class="muted small" style="font-weight:700">A little gift from ${esc(p.from)}</p>` : ''}
+    ${p.name ? `<h2 style="font-size:22px">Made just for you, ${esc(p.name)}</h2>` : ''}
+    ${p.msg ? `<p class="note-text" style="font-size:17px">${esc(p.msg)}</p>` : ''}
+  </div>`;
+}
+
 let setupDraft = null;
 function setupScreen() {
-  if (!setupDraft) setupDraft = { last: '', cycle: 28, period: 5 };
+  const prof = store.get().profile || {};
+  if (!setupDraft) setupDraft = { last: '', cycle: 28, period: 5, name: prof.name || '' };
   const s = setupDraft;
   return `<section class="screen">
-    <div style="padding-top:12px"><h1>Welcome</h1>
+    ${giftCard()}
+    <div style="padding-top:12px"><h1>${prof.name ? `Welcome, ${esc(prof.name)}` : 'Welcome'}</h1>
       <p class="muted" style="margin-top:6px;line-height:1.5">A private period tracker. Everything you log stays on this phone and is never sent anywhere.</p></div>
+    <div class="card">
+      <label for="name">What should the app call you?</label>
+      <input type="text" id="name" value="${esc(s.name)}" autocomplete="given-name" data-input="setup-name" placeholder="Your name (optional)">
+    </div>
     <div class="card">
       <label for="last">When did your last period start?</label>
       <input type="date" id="last" value="${s.last}" max="${todayKey()}" data-input="setup-last">
@@ -176,6 +209,7 @@ function finishSetup() {
   const s = setupDraft;
   const today = todayKey();
   store.update((d) => {
+    d.profile = { ...(d.profile || {}), name: s.name.trim() };
     d.settings.cycleLength = s.cycle;
     d.settings.periodLength = s.period;
     // Mark her last period on the calendar so predictions have a starting point.
@@ -305,7 +339,7 @@ function todayScreen() {
   return `<section class="screen">
     <div class="header">
       <div class="hide-compact"><p class="muted small" style="font-weight:600">${longDate(today)}</p>
-        <h1>${hour()}</h1></div>
+        <h1>${hour()}${(data.profile || {}).name ? ', ' + esc(data.profile.name) : ''}</h1></div>
       <a class="icon-btn hide-compact" href="#settings" aria-label="Settings">${icon.gear}</a>
     </div>
     ${banners}
@@ -565,7 +599,12 @@ function settingsScreen() {
   return `<section class="screen">
     <div class="header-left"><a class="icon-btn" href="#today" aria-label="Back">${icon.back}</a><h1 style="font-size:22px">Settings</h1></div>
     <div class="card">
+      <label for="pname">Your name</label>
+      <input type="text" id="pname" value="${esc((data.profile || {}).name || '')}" data-input="profile-name" placeholder="Optional">
+    </div>
+    <div class="card">
       <a class="link-btn" href="#notes" style="text-decoration:none">Notes to future me ${icon.chev}</a>
+      ${(data.profile || {}).from || (data.profile || {}).msg ? `<a class="link-btn" href="#gift" style="text-decoration:none">Your gift message ${icon.chev}</a>` : ''}
     </div>
     <div class="card">
       <h2>Your data</h2>
@@ -866,6 +905,7 @@ app.addEventListener('click', (e) => {
 app.addEventListener('input', (e) => {
   const k = e.target.dataset.input;
   if (k === 'note' && ui.draft) ui.draft.note = e.target.value;
+  if (k === 'setup-name') setupDraft.name = e.target.value;
   if (k === 'setup-last') setupDraft.last = !e.target.value ? '' : e.target.value > todayKey() ? todayKey() : e.target.value;
 });
 app.addEventListener('change', (e) => {
@@ -873,6 +913,10 @@ app.addEventListener('change', (e) => {
   if (k === 'theme') {
     store.update((d) => (d.settings.theme = e.target.value));
     render();
+  }
+  if (k === 'profile-name') {
+    store.update((d) => (d.profile = { ...(d.profile || {}), name: e.target.value.trim().slice(0, 40) }));
+    toast('Saved');
   }
   if (k === 'fertile') {
     store.update((d) => (d.settings.fertile = e.target.checked));
@@ -931,4 +975,5 @@ document.addEventListener('visibilitychange', () => {
   } else if (route().name === 'today') render(); // refresh the date if the day changed
 });
 
+readGiftLink();
 render();

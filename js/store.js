@@ -6,6 +6,7 @@ const KEY = 'cycle-app-data-v1';
 const empty = () => ({
   version: 1,
   setupDone: false,
+  profile: { name: '', from: '', msg: '' },
   settings: { cycleLength: 28, periodLength: 5, theme: 'auto', fertile: true },
   days: {}, // 'YYYY-MM-DD' -> { period, flow, symptoms: [], moods: [], note }
   notes: [], // { id, text, created, openedAt }
