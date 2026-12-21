@@ -330,7 +330,7 @@ function cycleStrip(p, data, fertileOn) {
     : '';
   const label = `Cycle strip: period days 1 to ${perLen}${fertileOn ? `, fertile days ${fStart} to ${Math.min(L, ov + 1)}, likely ovulation day ${ov}` : ''}, today is day ${p.cycleDay}`;
   return `<div class="strip${fertileOn ? '' : ' no-ov'}">
-    <div class="mk" style="left:${at(day)}" aria-hidden="true"><svg viewBox="-16 -18 32 32">${BEAR_FACE}</svg></div>
+    <div class="mk" style="left:${at(day)}" aria-hidden="true">${EXTRAS.BearMarker || `<svg viewBox="-16 -18 32 32">${BEAR_FACE}</svg>`}</div>
     <div class="bar" role="img" aria-label="${label}">${seg(1, perLen, 'pe', 'Period')}${fertile}</div>
     <div class="ends hide-compact" aria-hidden="true"><span>Day 1</span><span>Day ${L}</span></div>
     ${fertileOn ? `<div class="ovl" style="left:${at(ov)}" aria-hidden="true">Ovulation</div>` : ''}
