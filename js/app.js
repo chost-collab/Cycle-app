@@ -140,7 +140,7 @@ function render() {
 
 let setupDraft = null;
 function setupScreen() {
-  if (!setupDraft) setupDraft = { last: todayKey(), cycle: 28, period: 5, unsure: false };
+  if (!setupDraft) setupDraft = { last: '', cycle: 28, period: 5 };
   const s = setupDraft;
   return `<section class="screen">
     <div style="padding-top:12px"><h1>Welcome</h1>
@@ -148,6 +148,7 @@ function setupScreen() {
     <div class="card">
       <label for="last">When did your last period start?</label>
       <input type="date" id="last" value="${s.last}" max="${todayKey()}" data-input="setup-last">
+      <p class="muted small">Don't remember? Leave it blank and just log your next period when it starts.</p>
     </div>
     <div class="card">
       <h2>How long is your cycle, usually?</h2>
@@ -178,9 +179,9 @@ function finishSetup() {
     d.settings.cycleLength = s.cycle;
     d.settings.periodLength = s.period;
     // Mark her last period on the calendar so predictions have a starting point.
-    for (let i = 0; i < s.period; i++) {
+    for (let i = 0; s.last && i < s.period; i++) {
       const k = addDays(s.last, i);
-      if (k > today) break;
+      if (k >= today) break; // never assume today is a period day; the app asks instead
       d.days[k] = { ...(d.days[k] || {}), period: true, flow: d.days[k]?.flow || null, estimated: true };
     }
     d.setupDone = true;
@@ -865,7 +866,7 @@ app.addEventListener('click', (e) => {
 app.addEventListener('input', (e) => {
   const k = e.target.dataset.input;
   if (k === 'note' && ui.draft) ui.draft.note = e.target.value;
-  if (k === 'setup-last' && e.target.value) setupDraft.last = e.target.value > todayKey() ? todayKey() : e.target.value;
+  if (k === 'setup-last') setupDraft.last = !e.target.value ? '' : e.target.value > todayKey() ? todayKey() : e.target.value;
 });
 app.addEventListener('change', (e) => {
   const k = e.target.dataset.input;
@@ -892,6 +893,7 @@ window.addEventListener('appinstalled', () => {
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then((reg) => {
+    if (!reg) return;
     const watch = (w) => {
       if (!w) return;
       w.addEventListener('statechange', () => {
@@ -910,7 +912,7 @@ if ('serviceWorker' in navigator) {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') reg.update().catch(() => {});
     });
-  });
+  }).catch(() => {});
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (reloading) return;
