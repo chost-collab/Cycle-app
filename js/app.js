@@ -443,7 +443,7 @@ function calendarScreen() {
     <div class="card" style="padding:16px 10px"><div class="cal-grid">${cells}</div></div>
     <div class="legend">
       <span><i style="background:var(--period)"></i>Period</span>
-      ${data.settings.fertile === false ? '' : '<span><i style="background:var(--lilac-soft)"></i>Fertile window</span><span><i style="background:var(--lilac)"></i>Ovulation</span>'}
+      ${data.settings.fertile === false ? '' : '<span><i style="background:var(--lilac-soft)"></i>Fertile window</span><span><i style="background:var(--purple)"></i>Likely ovulation</span>'}
       <span><i style="border:2px dashed var(--pink-strong)"></i>Predicted period</span>
     </div>
     <div class="card">

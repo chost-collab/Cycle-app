@@ -175,7 +175,7 @@ p { margin: 0; }
 }
 .cal-day.period span { background: var(--period); color: var(--period-text); }
 .cal-day.fertile span { background: var(--lilac-soft); color: var(--text); }
-.cal-day.ovulation span { background: var(--lilac); color: #2e1d40; }
+.cal-day.ovulation span { background: var(--purple); color: #ffffff; font-weight: 800; }
 .cal-day.predicted span { border: 2px dashed var(--pink-strong); }
 .cal-day.today span { border: 3px solid var(--text); font-weight: 800; }
 .cal-day.selected span { outline: 2px solid var(--purple); outline-offset: 2px; }
