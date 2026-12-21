@@ -130,6 +130,7 @@ function go(hash) {
 window.addEventListener('hashchange', () => {
   const sheetMove = !!ui.sheet || route().name === 'log';
   ui.surprise = null;
+  ui.phaseInfo = null;
   if (ui.sheet && route().name !== 'log') commitSheet(); // closing the Log pop-up saves it
   if (!ui.sheet) ui.draft = null;
   render();
@@ -186,6 +187,7 @@ function render() {
     if (r.name === 'log' && ui.sheet) html += sheetHtml();
     else ui.lastRoute = r.name;
     if (ui.surprise) html += surpriseOverlay();
+    else if (ui.phaseInfo && PHASES[ui.phaseInfo]) html += phaseInfo();
   }
   app.classList.toggle('with-nav', withNav);
   const oldBody = app.querySelector('.sheet-body');
@@ -353,13 +355,53 @@ const BEAR_FACE = '<g><circle cx="-8" cy="-8" r="5.5" fill="#9A6445" stroke="#ff
 const SPARKLE = '<svg viewBox="-10 -10 20 20" aria-hidden="true"><path d="M0,-8 Q1.5,-1.5 8,0 Q1.5,1.5 0,8 Q-1.5,1.5 -8,0 Q-1.5,-1.5 0,-8Z" fill="#FFD15C" stroke="#3E2A4F" stroke-width="1"/></svg>';
 
 // Her cycle as a labelled strip: period, fertile window and ovulation written on it, a bear above today.
+// Period length and likely ovulation day, as cycle-day numbers for this cycle
+function cycleDays(p, data) {
+  const L = p.cycleLength;
+  const current = findPeriods(data.days).filter((x) => x.start <= todayKey()).pop();
+  const perLen = Math.min(L, Math.max(p.periodLength, current ? current.length : 0));
+  const ov = Math.max(perLen + 2, Math.min(L, diffDays(p.lastStart, p.ovulation) + 1));
+  return { perLen, ov };
+}
+
+// The four phases of the cycle, with a short plain-English explanation of each
+const PHASES = {
+  menstrual: ['Menstrual phase', 'Days 1 to about 5',
+    "The lining of the womb sheds, which is the bleeding. Oestrogen and progesterone are at their lowest, so tiredness, cramps and low energy are common."],
+  follicular: ['Follicular phase', 'From the period until ovulation',
+    'Rising oestrogen helps an egg mature in the ovary, and the womb lining starts to build up again. Energy and mood often lift during these days. (It technically begins on day 1, alongside the period.)'],
+  ovulatory: ['Ovulatory phase', 'Around the middle of the cycle',
+    'A surge of luteinising hormone (LH) makes the ovary release an egg, which lives for about a day. This is the most fertile time of the cycle.'],
+  luteal: ['Luteal phase', 'From ovulation until the next period',
+    "Usually lasts about 14 days. Progesterone rises to get the womb ready. If there's no pregnancy, hormones fall in the last few days, which can bring PMS such as bloating, tender breasts or mood changes."],
+};
+function phaseFor(p, data, fertileOn) {
+  if (p.onPeriod) return 'menstrual';
+  if (p.cycleDay > p.cycleLength * 2) return null;
+  const { ov } = cycleDays(p, data);
+  const d = p.cycleDay;
+  if (fertileOn && d >= ov - 1 && d <= ov + 1) return 'ovulatory';
+  return d <= ov ? 'follicular' : 'luteal';
+}
+
+function phaseInfo() {
+  const [name, when, text] = PHASES[ui.phaseInfo];
+  return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="phase-title" data-action="close-phase">
+    <div class="card phase-card">
+      <h1 id="phase-title" style="font-size:24px">${name}</h1>
+      <p class="muted small" style="margin-top:-8px;font-weight:700">${when}</p>
+      <p style="text-align:left">${text}</p>
+      <p class="muted small" style="text-align:left">Days are estimates from your logs, and every body is a little different.</p>
+      <button class="btn purple" style="width:100%" data-action="close-phase">Got it</button>
+    </div>
+  </div>`;
+}
+
 function cycleStrip(p, data, fertileOn) {
   const L = p.cycleLength;
   const pct = (x) => `${(x / L) * 100}%`;
   const at = (d) => `${((d - 0.5) / L) * 100}%`;
-  const current = findPeriods(data.days).filter((x) => x.start <= todayKey()).pop();
-  const perLen = Math.min(L, Math.max(p.periodLength, current ? current.length : 0));
-  const ov = Math.max(perLen + 2, Math.min(L, diffDays(p.lastStart, p.ovulation) + 1));
+  const { perLen, ov } = cycleDays(p, data);
   const day = Math.min(Math.max(1, p.cycleDay), L);
   const seg = (from, to, cls, text = '') =>
     to < from ? '' : `<div class="${cls}" style="left:${pct(from - 1)};width:${pct(to - from + 1)}">${text}</div>`;
@@ -427,7 +469,7 @@ function todayScreen() {
     let headline, sub;
     if (p.onPeriod) {
       headline = `Period day ${p.periodDay}`;
-      sub = `Look after yourself today`;
+      sub = '';
     } else if (p.cycleDay > p.cycleLength * 2) {
       headline = "Haven't logged in a while?";
       sub = 'Log your latest period and predictions will catch up';
@@ -456,14 +498,15 @@ function todayScreen() {
       soon: ['var(--peach)', 'var(--peach-text)', 'Period soon'],
     }[phase];
     buddyPhase = phase;
+    const phaseKey = phaseFor(p, data, fertileOn);
 
     main = `<div class="card center today-card">
       <div class="big-day"><b>Day ${p.cycleDay}</b><span class="muted">of about ${p.cycleLength}</span></div>
       <span class="pill" style="background:${pill[0]};color:${pill[1]}">${pill[2]}</span>
       ${cycleStrip(p, data, fertileOn)}
       <p class="headline">${headline}</p>
-      <p class="muted hide-compact" style="margin-top:-4px">${sub}</p>
-      ${p.confidence < 3 ? `<p class="muted small hide-compact">Predictions get sharper after a few cycles.</p>` : ''}
+      ${sub ? `<p class="muted hide-compact" style="margin-top:-4px">${sub}</p>` : ''}
+      ${phaseKey ? `<button class="phase-btn hide-compact" data-action="phase-info" data-v="${phaseKey}" aria-label="${PHASES[phaseKey][0]}: what this means">${PHASES[phaseKey][0]}<span class="i" aria-hidden="true">i</span></button>` : ''}
     </div>`;
   }
 
@@ -1133,6 +1176,16 @@ app.addEventListener('click', (e) => {
         store.update((d) => (d.notes = d.notes.filter((n) => n.id !== el.dataset.id)));
         render();
       }
+      break;
+    case 'phase-info':
+      ui.phaseInfo = v;
+      render();
+      app.querySelector('.phase-card .btn')?.focus();
+      break;
+    case 'close-phase':
+      if (e.target.closest('.phase-card') && e.target.dataset.action !== 'close-phase') break; // taps inside the card
+      ui.phaseInfo = null;
+      render();
       break;
     case 'close-surprise':
       ui.surprise = null;
