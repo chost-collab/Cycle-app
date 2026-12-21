@@ -728,5 +728,20 @@ module.exports = async function journeys(browser, baseURL) {
     await ctx.close();
   }
 
+  // Once today is logged, Today stops asking her to log today
+  {
+    const cases = {
+      'on her period': S.onPeriod,
+      'period ended yesterday, a mood logged today': S.loggedAfterPeriod,
+      'period ended yesterday, spotting logged today': (() => { const d = JSON.parse(JSON.stringify(S.loggedAfterPeriod)); d.days['2026-12-21'] = { period: false, flow: 'Spotting', symptoms: [], moods: [], note: '' }; return d; })(),
+    };
+    for (const [label, data] of Object.entries(cases)) {
+      const { ctx, page } = await fresh(browser, { data: { ...data, notes: [] }, hash: '#today' });
+      const asks = await page.evaluate(() => [...document.querySelectorAll('.screen button, .screen h2')].map((x) => x.textContent.trim()).filter((t) => /^(Log today|Yes, log today|Still on your period)/i.test(t)));
+      const edit = await page.isVisible('text=Edit today\'s log');
+      ok(`today already logged (${label}): offers "Edit today's log", not "Log today…"`, !asks.length && edit, asks.join(', ') || 'no "Edit today\'s log" button');
+      await ctx.close();
+    }
+  }
   return results;
 };
