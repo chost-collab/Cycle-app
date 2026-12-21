@@ -364,7 +364,8 @@ body.no-scroll { overflow: hidden; }
 .sheet h2 { margin: 0; font-size: 22px; font-weight: 900; line-height: 1.15; outline: none; flex-shrink: 0; }
 .sheet-hint { margin: -6px 0 0; color: var(--muted); font-weight: 600; font-size: 14px; flex-shrink: 0; }
 .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 2px; }
-.sheet .tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sheet .tiles.three { grid-template-columns: repeat(auto-fill, minmax(max(84px, calc((100% - 17px) / 3)), 1fr)); }
+.sheet .tile span { overflow-wrap: normal; word-break: normal; hyphens: manual; }
 .sheet .tile { min-height: 80px; }
 .sheet .tile.big .sticker { width: 66px; height: 66px; }
 .sheet .grp b { display: block; font-size: 15px; font-weight: 900; margin: 0 0 6px; }
@@ -384,3 +385,4 @@ body.no-scroll { overflow: hidden; }
   .sheet .tile { min-height: 64px; }
   .sheet-nav .btn { min-height: 44px; }
 }
+.bar > .no-text { color: transparent !important; }
