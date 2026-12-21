@@ -190,7 +190,8 @@ p { margin: 0; }
 
 /* ---------- Log ---------- */
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chips.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.chips.grid4 { display: flex; flex-wrap: wrap; }
+.chips.grid4 .pick { flex: 1 1 auto; padding: 0 10px; white-space: nowrap; }
 .pick {
   min-height: 44px; padding: 0 14px; border-radius: 22px; font-size: 14px; font-weight: 700;
   border: 1.5px solid var(--line); background: var(--card);
