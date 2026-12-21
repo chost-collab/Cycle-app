@@ -310,12 +310,51 @@ function hour() {
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }
 
+const BEAR_FACE = '<g><circle cx="-8" cy="-8" r="5.5" fill="#9A6445" stroke="#fff" stroke-width="2.5"/><circle cx="8" cy="-8" r="5.5" fill="#9A6445" stroke="#fff" stroke-width="2.5"/><circle r="12" fill="#9A6445" stroke="#fff" stroke-width="3"/><ellipse cy="3.5" rx="5" ry="3.6" fill="#F8E6D8"/><circle cx="-4.2" cy="-2" r="1.6" fill="#24122C"/><circle cx="4.2" cy="-2" r="1.6" fill="#24122C"/><ellipse cy="2" rx="1.6" ry="1.1" fill="#24122C"/></g>';
+const SPARKLE = '<svg viewBox="-10 -10 20 20" aria-hidden="true"><path d="M0,-8 Q1.5,-1.5 8,0 Q1.5,1.5 0,8 Q-1.5,1.5 -8,0 Q-1.5,-1.5 0,-8Z" fill="#FFD15C" stroke="#3E2A4F" stroke-width="1"/></svg>';
+
+// Her cycle as a labelled strip: period, fertile window and ovulation written on it, a bear above today.
+function cycleStrip(p, data, fertileOn) {
+  const L = p.cycleLength;
+  const pct = (x) => `${(x / L) * 100}%`;
+  const at = (d) => `${((d - 0.5) / L) * 100}%`;
+  const current = findPeriods(data.days).filter((x) => x.start <= todayKey()).pop();
+  const perLen = Math.min(L, Math.max(p.periodLength, current ? current.length : 0));
+  const ov = Math.max(perLen + 2, Math.min(L, diffDays(p.lastStart, p.ovulation) + 1));
+  const day = Math.min(Math.max(1, p.cycleDay), L);
+  const seg = (from, to, cls, text = '') =>
+    to < from ? '' : `<div class="${cls}" style="left:${pct(from - 1)};width:${pct(to - from + 1)}">${text}</div>`;
+  const fStart = Math.max(perLen + 1, ov - 5);
+  const fertile = fertileOn
+    ? seg(fStart, ov - 1, 'fe', 'Fertile') + seg(ov + 1, Math.min(L, ov + 1), 'fe') + seg(ov, ov, 'ov', SPARKLE)
+    : '';
+  const label = `Cycle strip: period days 1 to ${perLen}${fertileOn ? `, fertile days ${fStart} to ${Math.min(L, ov + 1)}, likely ovulation day ${ov}` : ''}, today is day ${p.cycleDay}`;
+  return `<div class="strip${fertileOn ? '' : ' no-ov'}">
+    <div class="mk" style="left:${at(day)}" aria-hidden="true"><svg viewBox="-16 -18 32 32">${BEAR_FACE}</svg></div>
+    <div class="bar" role="img" aria-label="${label}">${seg(1, perLen, 'pe', 'Period')}${fertile}</div>
+    <div class="ends hide-compact" aria-hidden="true"><span>Day 1</span><span>Day ${L}</span></div>
+    ${fertileOn ? `<div class="ovl" style="left:${at(ov)}" aria-hidden="true">Ovulation</div>` : ''}
+  </div>`;
+}
+
+function buddyCard(phase) {
+  const b = {
+    period: ['BuddyPeriod', 'Be gentle with yourself', 'A warm hug, water and rest help.', 'var(--buddy-period)'],
+    fertile: ['BuddyFertile', 'Blooming days', 'Energy is often higher this week.', 'var(--buddy-fertile)'],
+    soon: ['BuddyPMS', 'Get ready', 'Pop pads and a treat in your bag.', 'var(--buddy-soon)'],
+    steady: ['BuddyHello', 'Hello, lovely', 'Nothing to log yet. Have a great day!', 'var(--card)'],
+    none: ['BuddyHello', 'Hello, lovely', 'Nothing to log yet. Have a great day!', 'var(--card)'],
+  }[phase];
+  return `<div class="buddy hide-compact" style="background:${b[3]}">${bear(b[0], 96)}<div><b>${b[1]}</b><span>${b[2]}</span></div></div>`;
+}
+
 function todayScreen() {
   const data = store.get();
   const today = todayKey();
   const p = predict(data.days, data.settings, today);
   const fertileOn = data.settings.fertile !== false;
   let main = '';
+  let buddyPhase = 'none';
 
   if (!p.hasData) {
     main = `<div class="card ring-card"><p class="headline">No periods logged yet</p>
@@ -341,21 +380,25 @@ function todayScreen() {
           ? `Expected around ${shortDate(p.nextStart)}`
           : `Likely between ${dayMonth(p.rangeStart)} and ${dayMonth(p.rangeEnd)}`;
     }
-    let chip = '';
-    if (p.onPeriod) chip = `<span class="chip pink hide-compact"><span class="dot"></span>On your period</span>`;
-    else if (fertileOn && p.ovulationToday) chip = `<span class="chip hide-compact"><span class="dot"></span>Fertile window · likely ovulation today</span>`;
-    else if (fertileOn && p.inFertile) chip = `<span class="chip hide-compact"><span class="dot"></span>Fertile window until ${dayMonth(p.fertileEnd)}</span>`;
-    else if (fertileOn && today < p.fertileStart) chip = `<span class="chip hide-compact"><span class="dot"></span>Fertile window from ${dayMonth(p.fertileStart)}</span>`;
+    // Phase: drives the pill and the buddy bear
+    let phase = 'steady';
+    if (p.onPeriod) phase = 'period';
+    else if (fertileOn && p.inFertile) phase = 'fertile';
+    else if (p.daysUntil <= 3 && p.cycleDay <= p.cycleLength * 2) phase = 'soon';
+    const pill = {
+      period: ['var(--rose-soft)', 'var(--rose-text)', 'On your period'],
+      fertile: ['var(--lilac-soft)', 'var(--lilac-text)', 'Fertile window'],
+      steady: ['var(--ring-bg)', 'var(--lilac-text)', 'In between'],
+      soon: ['var(--peach)', 'var(--peach-text)', 'Period soon'],
+    }[phase];
+    buddyPhase = phase;
 
-    main = `<div class="card ring-card">
-      <div class="ring">${ringSvg(p)}
-        <div class="ring-inner"><p class="muted small" style="font-weight:600">Cycle day</p>
-          <p class="ring-big">${p.cycleDay}</p>
-          <p class="muted small hide-compact">of about ${p.cycleLength}</p></div>
-      </div>
+    main = `<div class="card center today-card">
+      <div class="big-day"><b>Day ${p.cycleDay}</b><span class="muted">of about ${p.cycleLength}</span></div>
+      <span class="pill" style="background:${pill[0]};color:${pill[1]}">${pill[2]}</span>
+      ${cycleStrip(p, data, fertileOn)}
       <p class="headline">${headline}</p>
-      <p class="muted hide-compact" style="margin-top:-8px">${sub}</p>
-      ${chip}
+      <p class="muted hide-compact" style="margin-top:-4px">${sub}</p>
       ${p.confidence < 3 ? `<p class="muted small hide-compact">Predictions get sharper after a few cycles.</p>` : ''}
     </div>`;
   }
@@ -430,6 +473,7 @@ function todayScreen() {
     </div>
     ${banners}
     ${main}
+    ${buddyCard(buddyPhase)}
     ${action}
     <div class="hide-compact" style="display:flex;flex-direction:column;gap:10px">
       <h2 style="font-size:15px">How are you today?</h2>
