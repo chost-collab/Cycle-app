@@ -634,5 +634,114 @@ module.exports = async function journeys(browser, baseURL) {
     await ctx2.close();
   }
 
+  // 17. Food agrees with Today on the phase, and a damaged backup can't break Food
+  {
+    // Food's phase matches the Today phase button on every day of a cycle
+    const DESC = { 'Your body is losing': 'menstrual', 'Energy is rising': 'follicular', 'Energy is at its peak': 'ovulatory', 'Your body uses a little more': 'luteal', 'Your period is on its way': 'pms', 'A good mix': 'general' };
+    const FITS = { Menstrual: ['menstrual'], Follicular: ['follicular'], Ovulatory: ['ovulatory'], Luteal: ['luteal', 'pms'], none: ['general'] };
+    const compare = async (all, start, dayNums) => {
+      const { ctx, page } = await fresh(browser, { data: all });
+      const wrong = [];
+      for (const n of dayNums) {
+        const day = new Date(Date.parse(start + 'T10:00:00Z') + (n - 1) * 86400000);
+        const key = day.toISOString().slice(0, 10);
+        await ctx.clock.setFixedTime(day);
+        await page.evaluate(([k, x]) => localStorage.setItem(k, JSON.stringify(x)), [KEY, { ...all, days: Object.fromEntries(Object.entries(all.days).filter(([k]) => k <= key)) }]);
+        await page.goto(URL + '#today');
+        await page.reload();
+        await page.waitForSelector('.screen');
+        const today = await page.evaluate(() => (document.querySelector('.phase-btn')?.textContent || '').replace(/\s*i$/, '').replace(/ phase$/, '').trim() || 'none');
+        await page.click('nav a[href="#food"]');
+        await page.waitForSelector('.food-screen');
+        const desc = await page.evaluate(() => document.querySelector('.food-screen .card p.muted.small')?.textContent || '');
+        const food = Object.entries(DESC).find(([w]) => desc.startsWith(w))?.[1] || desc.slice(0, 30);
+        if (!FITS[today].includes(food)) wrong.push(`day ${n}: Today says ${today}, Food says ${food}`);
+      }
+      await ctx.close();
+      return wrong;
+    };
+    const cyc = { ...JSON.parse(JSON.stringify(S.fertile)), notes: [], lastBackup: '2027-06-01T10:00:00.000Z', notePromptFor: 'x' };
+    let wrong = await compare(cyc, '2026-12-08', Array.from({ length: 58 }, (_, i) => i + 1));
+    ok('Food and Today agree on the phase every day of a 28-day cycle', !wrong.length, wrong.slice(0, 3).join('; '));
+    const early = JSON.parse(JSON.stringify(cyc));
+    delete early.days['2026-12-11'];
+    delete early.days['2026-12-12'];
+    wrong = await compare(early, '2026-12-08', [4, 5, 6]);
+    ok('Food and Today agree after a period that ended earlier than usual', !wrong.length, wrong.join('; '));
+  }
+  for (const [label, food] of [['extras not a list', { extras: 'milk' }], ['an empty extra', { extras: [null] }], ['ticks not a list', { ticked: 'x' }]]) {
+    const file = path.join(tmp, 'broken-food.json');
+    fs.writeFileSync(file, JSON.stringify({ app: 'cycle-app', ...S.typical, food }));
+    const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] }, hash: '#settings' });
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="restore"]')]);
+    await chooser.setFiles(file);
+    await page.waitForTimeout(250);
+    await page.goto(URL + '#food');
+    await page.waitForTimeout(200);
+    ok(`restoring a backup with a damaged shopping list (${label}): Food still opens`, (await page.isVisible('.food-screen')) && !page.errors.length, page.errors.join('; '));
+    await ctx.close();
+  }
+
+  // 18. Spotting on the calendar, and Today once today is logged
+  {
+    const { ctx, page } = await fresh(browser, { data: S.spotting, hash: '#calendar' });
+    const cell = (k) => page.evaluate((key) => {
+      const b = document.querySelector(`[data-date="${key}"]`);
+      return { cls: b.className, label: b.getAttribute('aria-label'), badge: !!b.querySelector('.cal-badge'), bg: getComputedStyle(b.querySelector('span')).backgroundColor };
+    }, k);
+    const plain = await cell('2026-12-15');
+    ok('a spotting day is marked on the calendar (fill, small drop, read out as spotting)', plain.cls.includes('spotting') && plain.badge && plain.label.includes('spotting') && plain.bg !== 'rgba(0, 0, 0, 0)', JSON.stringify(plain));
+    const fert = await cell('2026-12-05');
+    ok('spotting in the fertile window still shows as spotting and is read out as both', fert.cls.includes('spotting') && /spotting/.test(fert.label) && /fertile/.test(fert.label), JSON.stringify(fert));
+    const ov = await cell('2026-12-08');
+    ok('the likely ovulation mark wins over spotting', ov.cls.includes('ovulation') && !ov.cls.includes('spotting'), JSON.stringify(ov));
+    ok('calendar legend explains spotting', /Spotting/.test(await page.textContent('.legend')));
+    await page.click('[data-date="2026-12-15"]');
+    await page.waitForTimeout(150);
+    ok('the day card for a spotting day says spotting', /spotting/i.test(await page.locator('.card', { hasText: '15 Dec' }).last().innerText().catch(() => '')), await text(page).then((t) => t.slice(-200)));
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await fresh(browser, { data: S.loggedAfterPeriod, hash: '#today' });
+    const t = await text(page);
+    ok('period ended yesterday but today is already logged: no "Still on your period?"', !/Still on your period/i.test(t) && (await page.isVisible('text=Edit today\'s log')), t.slice(0, 300));
+    await page.click('text=Edit today\'s log');
+    await page.waitForSelector('.sheet');
+    ok('"Edit today\'s log" opens today in the Log pop-up', /today|21 Dec/i.test(await page.textContent('.sheet-date')), await page.textContent('.sheet-date'));
+    await page.click('.sheet-x');
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await fresh(browser, { data: { ...S.longCycle, notes: [] }, hash: '#today' }); // day 12 of 40: "In between"
+    const before = await text(page);
+    await page.goto(URL + '#log/2026-12-21');
+    await page.waitForSelector('.sheet');
+    await page.click('.sheet-x');
+    await page.waitForTimeout(200);
+    const untouched = await text(page);
+    await page.goto(URL + '#log/2026-12-21');
+    await logSteps(page, { moods: ['Calm'] });
+    await page.goto(URL + '#today');
+    const after = await text(page);
+    ok('buddy says "Nothing to log yet" before logging, even after opening and closing Log', /Nothing to log yet/.test(before) && /Nothing to log yet/.test(untouched) && !(await stored(page)).days['2026-12-21']?.flow, untouched.slice(0, 400));
+    ok('buddy says "All logged for today" after logging', /All logged for today/.test(after), after.slice(0, 300));
+    await ctx.close();
+  }
+
+  // Once today is logged, Today stops asking her to log today
+  {
+    const cases = {
+      'on her period': S.onPeriod,
+      'period ended yesterday, a mood logged today': S.loggedAfterPeriod,
+      'period ended yesterday, spotting logged today': (() => { const d = JSON.parse(JSON.stringify(S.loggedAfterPeriod)); d.days['2026-12-21'] = { period: false, flow: 'Spotting', symptoms: [], moods: [], note: '' }; return d; })(),
+    };
+    for (const [label, data] of Object.entries(cases)) {
+      const { ctx, page } = await fresh(browser, { data: { ...data, notes: [] }, hash: '#today' });
+      const asks = await page.evaluate(() => [...document.querySelectorAll('.screen button, .screen h2')].map((x) => x.textContent.trim()).filter((t) => /^(Log today|Yes, log today|Still on your period)/i.test(t)));
+      const edit = await page.isVisible('text=Edit today\'s log');
+      ok(`today already logged (${label}): offers "Edit today's log", not "Log today…"`, !asks.length && edit, asks.join(', ') || 'no "Edit today\'s log" button');
+      await ctx.close();
+    }
+  }
   return results;
 };

@@ -162,4 +162,22 @@ S.foodBusy = (() => {
   return d;
 })();
 
+// Spotting logged on a plain day, a fertile day, the likely ovulation day and today
+S.spotting = (() => {
+  const d = JSON.parse(JSON.stringify(S.typical));
+  const spot = { period: false, flow: 'Spotting', symptoms: [], moods: [], note: '' };
+  for (const k of ['2026-12-05', '2026-12-08', '2026-12-15', '2026-12-21']) d.days[k] = { ...spot };
+  d.notes = [];
+  return d;
+})();
+
+// Period logged until yesterday, and today already has a mood logged
+S.loggedAfterPeriod = (() => {
+  const d = base();
+  d.days = periods(chain('2026-08-25', [28, 29, 27]));
+  for (const k of ['2026-12-19', '2026-12-20']) d.days[k] = { period: true, flow: 'Medium', symptoms: [], moods: [], note: '' };
+  d.days['2026-12-21'] = { period: false, flow: null, symptoms: [], moods: ['Calm'], note: '' };
+  return d;
+})();
+
 module.exports = { S, addDays, chain, periods };
