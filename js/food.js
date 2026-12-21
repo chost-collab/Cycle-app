@@ -150,7 +150,9 @@ export function dayPlan(p, i, days, fertileOn = true) {
   const ov = Math.max(perLen + 2, L - 13);
   let phase;
   if (i === 0 && expected) phase = 'pms'; // due today or late: not bleeding yet
-  else if ((i === 0 && p.onPeriod) || cd <= perLen) phase = 'menstrual';
+  // Period days: today if she's on her period, the rest of a period in progress, or an expected one.
+  // A period that ended early stays ended (matches the phase on Today).
+  else if ((i === 0 && p.onPeriod) || ((p.onPeriod || expected) && cd <= perLen)) phase = 'menstrual';
   else if (fertileOn && Math.abs(cd - ov) <= 1) phase = 'ovulatory';
   else if (cd <= ov) phase = 'follicular';
   else phase = before <= 5 ? 'pms' : 'luteal';
@@ -218,6 +220,8 @@ function scoreGoals(phase, logged, patterns) {
 function seedOf(key) {
   return Math.floor(Date.parse(key + 'T12:00:00Z') / 86400000);
 }
+// Week number, starting on Mondays (day 0 of the count, 1 Jan 1970, was a Thursday)
+const weekOf = (key) => Math.floor((seedOf(key) + 3) / 7);
 
 function pickFood(goal, used, seed) {
   const list = GOALS[goal][2].filter((f) => !used.has(f));
@@ -288,7 +292,7 @@ export function shoppingList({ p, days, today, fertileOn = true, n = 5, max = 12
 
   // Two foods for the most important goals, one for the rest; a food that does two jobs is listed once
   const ranked = Object.values(need).sort((a, b) => b.score - a.score);
-  const seed = Math.floor(seedOf(today) / 7); // the same picks all week, so ticks stay put
+  const seed = weekOf(today); // the same picks all week (Monday to Sunday), so ticks stay put
   const byFood = new Map();
   ranked.forEach((g, gi) => {
     const want = gi < 3 ? 2 : 1;

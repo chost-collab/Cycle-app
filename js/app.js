@@ -176,7 +176,7 @@ function render() {
           history.replaceState(null, '', '#log/' + today); // pin the day, so midnight can't swap it
         }
         if (!ui.sheet || ui.sheet.date !== date) openSheet(date);
-        html = ui.sheet.under === 'calendar' ? calendarScreen() : ui.sheet.under === 'history' ? historyScreen() : todayScreen();
+        html = { calendar: calendarScreen, history: historyScreen, food: foodScreen }[ui.sheet.under]?.() ?? todayScreen();
         break;
       }
       case 'history': html = historyScreen(); break;
@@ -668,7 +668,7 @@ function openSheet(date) {
     workout: e.workout || null,
     note: e.note || '',
   };
-  const under = ['today', 'calendar', 'history'].includes(ui.lastRoute) ? ui.lastRoute : 'today';
+  const under = ['today', 'calendar', 'history', 'food'].includes(ui.lastRoute) ? ui.lastRoute : 'today';
   ui.sheet = {
     date,
     step: ui.nextStep || 0,
@@ -895,8 +895,13 @@ function foodState(d = store.get()) {
   const f = d.food || {};
   // Ticks last a week, then the item shows as still to buy
   const weekAgo = addDays(todayKey(), -7);
-  const ticked = Object.fromEntries(Object.entries(f.ticked || {}).filter(([, day]) => day > weekAgo));
-  return { ticked, extras: f.extras || [], days: f.days || 5 };
+  // (a damaged backup can't break the screen: anything not in the right shape is dropped)
+  const plain = f.ticked && typeof f.ticked === 'object' && !Array.isArray(f.ticked);
+  const ticked = plain ? Object.fromEntries(Object.entries(f.ticked).filter(([, day]) => typeof day === 'string' && day > weekAgo)) : {};
+  const extras = Array.isArray(f.extras)
+    ? f.extras.filter((x) => x && typeof x.text === 'string' && x.text.trim()).map((x) => ({ id: String(x.id ?? Math.random().toString(36).slice(2)), text: x.text, done: !!x.done }))
+    : [];
+  return { ticked, extras, days: [3, 5, 7].includes(f.days) ? f.days : 5 };
 }
 function updateFood(fn) {
   store.update((d) => {
@@ -1425,6 +1430,14 @@ app.addEventListener('click', (e) => {
       updateRequested = true;
       ui.waitingWorker?.postMessage('update-now');
       break;
+  }
+});
+
+// Enter (or Go on the keyboard) in "Add something else" adds it
+app.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'food-add') {
+    e.preventDefault();
+    app.querySelector('[data-action="food-add"]')?.click();
   }
 });
 

@@ -84,3 +84,24 @@ test('shopping list: no repeats, at most 12, grouped by aisle, stable through th
   const b = shoppingList({ p: predict(days, settings, '2026-12-17'), days, today: '2026-12-17', n: 7 });
   assert.deepEqual(b.items.map((i) => i.food), ids);
 });
+
+test('a period that ended early stays ended: the next day is follicular (QA R7-1)', () => {
+  const days = logPeriods(['2026-10-01', '2026-10-29', '2026-11-26']);
+  for (const k of ['2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31']) delete days[k];
+  Object.assign(days, logPeriods(['2026-12-24'], 3));
+  const p = predict(days, settings, '2026-12-27'); // day 4, period ended after day 3
+  assert.equal(p.onPeriod, false);
+  assert.equal(dayPlan(p, 0, days).phase, 'follicular');
+  assert.equal(dayPlan(p, 1, days).phase, 'follicular');
+  // ...but while she's still on her period, the next days still count as period days
+  const q = predict(days, settings, '2026-12-25');
+  assert.equal(dayPlan(q, 1, days).phase, 'menstrual');
+});
+
+test('the shopping list picks change on Mondays', () => {
+  const days = logPeriods(starts);
+  const ids = (today) => shoppingList({ p: { hasData: false }, days, today }).items.map((i) => i.food).join();
+  // Mon 14 Dec to Sun 20 Dec 2026 is one week; Mon 21 Dec starts the next
+  assert.equal(ids('2026-12-14'), ids('2026-12-20'));
+  assert.notEqual(ids('2026-12-20'), ids('2026-12-21'));
+});
