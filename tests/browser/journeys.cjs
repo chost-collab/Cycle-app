@@ -571,14 +571,14 @@ module.exports = async function journeys(browser, baseURL) {
     await ctx.close();
   }
 
-  // 16. Food: ideas for today, shopping list ticks, own items, days, preferences, sharing
+  // 16. Food: ideas for today, shopping list ticks, own items, days, sharing
   {
     const { ctx, page } = await fresh(browser, { data: { ...S.onPeriod, notes: [] }, hash: '#today' });
     await page.click('nav a[href="#food"]');
     await page.waitForSelector('.food-screen');
     ok('Food tab opens the Food screen and is marked as current', (await page.getAttribute('nav a[href="#food"]', 'aria-current')) === 'page');
     const t = await text(page);
-    ok('Food shows ideas for today with what they are based on', (await page.locator('.food-item').count()) >= 3 && /Based on Period days/.test(t) && /cramps/i.test(t), t.slice(0, 300));
+    ok('Food shows ideas for today with what they are based on', (await page.locator('.food-item').count()) >= 3 && /Based on you being in your menstrual phase \(day 3\)/.test(t) && /cramps/i.test(t), t.slice(0, 300));
     ok('each idea says how it helps', (await page.locator('.food-item .muted').allInnerTexts()).every((x) => x.length > 30));
 
     const first = page.locator('[data-input="food-tick"]').first();
@@ -608,16 +608,6 @@ module.exports = async function journeys(browser, baseURL) {
     const shared = await page.evaluate(() => window.__shared || '');
     ok('Share list sends the items still to buy', shared.startsWith('Shopping list') && !shared.includes('- ' + tickedName + '\n') && shared.split('\n- ').length > 3, shared);
 
-    await page.goto(URL + '#food-prefs');
-    await page.click('[data-action="food-pref"][data-v="vegetarian"]');
-    await page.click('[data-action="food-hide"][data-v="bananas"]');
-    await page.goto(URL + '#food');
-    await page.waitForSelector('.food-screen');
-    const ft = await text(page);
-    ok('vegetarian leaves out meat and fish', !/Sardines|Salmon|Lean beef|Chicken/.test(ft), ft);
-    ok('a food she doesn\'t like is left out', !/Bananas/.test(ft));
-    await page.goto(URL + '#settings');
-    ok('Settings links to food preferences', await page.isVisible('a[href="#food-prefs"]'));
     ok('no script errors on the Food screens', !page.errors.length, page.errors.join('; '));
     await ctx.close();
   }

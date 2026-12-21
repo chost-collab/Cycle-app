@@ -66,8 +66,7 @@ const screens = [
   ['fertile', 'food fertile', '#food'],
   ['late', 'food late', '#food'],
   ['foodEmpty', 'food with nothing logged', '#food'],
-  ['foodBusy', 'food, preferences and long extras', '#food'],
-  ['foodBusy', 'food preferences', '#food-prefs'],
+  ['foodBusy', 'food, ticks and long extras', '#food'],
 ];
 
 module.exports = async function layout(browser, baseURL, outDir) {

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays, predict } from '../js/cycle.js';
-import { FOODS, GOALS, FOOD_PHASES, FOR_LOGGED, dayPlan, patternsFor, todayFoods, shoppingList, allowed } from '../js/food.js';
+import { FOODS, GOALS, FOOD_PHASES, FOR_LOGGED, dayPlan, patternsFor, todayFoods, shoppingList } from '../js/food.js';
 
 function logPeriods(starts, len = 5, extra = {}) {
   const days = {};
@@ -72,21 +72,6 @@ test('symptoms from 2 or more past cycles at the same point become a pattern', (
   const t = todayFoods({ p, days, today: '2026-12-20' });
   assert.ok(t.items.some((i) => i.source.kind === 'pattern' && i.source.thing === 'Bloating'));
   assert.ok(t.avoid.some(([k]) => k === 'salt'));
-});
-
-test('food preferences and hidden foods are left out everywhere', () => {
-  const days = logPeriods(starts);
-  const food = { prefs: ['vegan', 'nonuts', 'glutenfree'], hidden: ['spinach', 'lentils'] };
-  assert.equal(allowed('salmon', food), false);
-  assert.equal(allowed('yogurt', food), false);
-  assert.equal(allowed('soyayogurt', food), true);
-  for (const today of ['2026-11-25', '2026-12-05', '2026-12-08', '2026-12-15', '2026-12-20']) {
-    const p = predict(days, settings, today);
-    const t = todayFoods({ p, days, today, food });
-    const list = shoppingList({ p, days, today, food, n: 7 });
-    for (const f of [...t.items.map((i) => i.food), ...list.items.map((i) => i.food)]) assert.ok(allowed(f, food), `${today}: ${f}`);
-    assert.ok(t.items.length >= 3, today);
-  }
 });
 
 test('shopping list: no repeats, at most 12, grouped by aisle, stable through the week', () => {

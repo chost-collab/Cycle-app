@@ -10,48 +10,47 @@
 import { addDays, diffDays, findPeriods } from './cycle.js';
 
 // ---------- foods ----------
-// id: [name, emoji, shop aisle, things it contains (for her food preferences)]
+// id: [name, emoji, shop aisle]
 export const FOODS = {
-  spinach: ['Spinach', '🥬', 'veg', []],
-  lentils: ['Lentils', '🫘', 'cupboard', []],
-  chickpeas: ['Chickpeas', '🫘', 'cupboard', []],
-  beef: ['Lean beef', '🥩', 'protein', ['meat']],
-  chicken: ['Chicken', '🍗', 'protein', ['meat']],
-  salmon: ['Salmon', '🐟', 'protein', ['fish']],
-  sardines: ['Sardines', '🐟', 'protein', ['fish']],
-  eggs: ['Eggs', '🥚', 'protein', ['egg']],
-  tofu: ['Tofu', '🍱', 'protein', []],
-  oranges: ['Oranges', '🍊', 'fruit', []],
-  peppers: ['Red peppers', '🫑', 'veg', []],
-  strawberries: ['Strawberries', '🍓', 'fruit', []],
-  kiwi: ['Kiwi', '🥝', 'fruit', []],
-  berries: ['Blueberries', '🫐', 'fruit', []],
-  bananas: ['Bananas', '🍌', 'fruit', []],
-  avocado: ['Avocado', '🥑', 'fruit', []],
-  cucumber: ['Cucumber', '🥒', 'veg', []],
-  broccoli: ['Broccoli', '🥦', 'veg', []],
-  sweetpotato: ['Sweet potatoes', '🍠', 'veg', []],
-  potatoes: ['Potatoes', '🥔', 'veg', []],
-  oats: ['Porridge oats', '🥣', 'cupboard', []],
-  brownrice: ['Brown rice', '🍚', 'cupboard', []],
-  bread: ['Wholegrain bread', '🍞', 'cupboard', ['gluten']],
-  quinoa: ['Quinoa', '🌾', 'cupboard', []],
-  crackers: ['Plain crackers', '🍘', 'cupboard', ['gluten']],
-  darkchoc: ['Dark chocolate', '🍫', 'treats', []],
-  pumpkinseeds: ['Pumpkin seeds', '🎃', 'cupboard', []],
-  almonds: ['Almonds', '🌰', 'cupboard', ['nuts']],
-  walnuts: ['Walnuts', '🌰', 'cupboard', ['nuts']],
-  cashews: ['Cashews', '🥜', 'cupboard', ['nuts']],
-  chia: ['Chia seeds', '🌱', 'cupboard', []],
-  flax: ['Ground flaxseed', '🌱', 'cupboard', []],
-  yogurt: ['Greek yogurt', '🥛', 'dairy', ['dairy']],
-  soyayogurt: ['Soya yogurt (with calcium)', '🥛', 'dairy', []],
-  milk: ['Milk', '🥛', 'dairy', ['dairy']],
-  kefir: ['Kefir', '🥛', 'dairy', ['dairy']],
-  kimchi: ['Kimchi or sauerkraut', '🫙', 'veg', []],
-  ginger: ['Fresh ginger', '🫚', 'veg', []],
-  peppermint: ['Peppermint tea', '🍵', 'drinks', []],
-  chamomile: ['Chamomile tea', '🍵', 'drinks', []],
+  spinach: ['Spinach', '🥬', 'veg'],
+  lentils: ['Lentils', '🫘', 'cupboard'],
+  chickpeas: ['Chickpeas', '🫘', 'cupboard'],
+  beef: ['Lean beef', '🥩', 'protein'],
+  chicken: ['Chicken', '🍗', 'protein'],
+  salmon: ['Salmon', '🐟', 'protein'],
+  sardines: ['Sardines', '🐟', 'protein'],
+  eggs: ['Eggs', '🥚', 'protein'],
+  tofu: ['Tofu', '🍱', 'protein'],
+  oranges: ['Oranges', '🍊', 'fruit'],
+  peppers: ['Red peppers', '🫑', 'veg'],
+  strawberries: ['Strawberries', '🍓', 'fruit'],
+  kiwi: ['Kiwi', '🥝', 'fruit'],
+  berries: ['Blueberries', '🫐', 'fruit'],
+  bananas: ['Bananas', '🍌', 'fruit'],
+  avocado: ['Avocado', '🥑', 'fruit'],
+  cucumber: ['Cucumber', '🥒', 'veg'],
+  broccoli: ['Broccoli', '🥦', 'veg'],
+  sweetpotato: ['Sweet potatoes', '🍠', 'veg'],
+  potatoes: ['Potatoes', '🥔', 'veg'],
+  oats: ['Porridge oats', '🥣', 'cupboard'],
+  brownrice: ['Brown rice', '🍚', 'cupboard'],
+  bread: ['Wholegrain bread', '🍞', 'cupboard'],
+  quinoa: ['Quinoa', '🌾', 'cupboard'],
+  crackers: ['Plain crackers', '🍘', 'cupboard'],
+  darkchoc: ['Dark chocolate', '🍫', 'treats'],
+  pumpkinseeds: ['Pumpkin seeds', '🎃', 'cupboard'],
+  almonds: ['Almonds', '🌰', 'cupboard'],
+  walnuts: ['Walnuts', '🌰', 'cupboard'],
+  cashews: ['Cashews', '🥜', 'cupboard'],
+  chia: ['Chia seeds', '🌱', 'cupboard'],
+  flax: ['Ground flaxseed', '🌱', 'cupboard'],
+  yogurt: ['Greek yogurt', '🥛', 'dairy'],
+  milk: ['Milk', '🥛', 'dairy'],
+  kefir: ['Kefir', '🥛', 'dairy'],
+  kimchi: ['Kimchi or sauerkraut', '🫙', 'veg'],
+  ginger: ['Fresh ginger', '🫚', 'veg'],
+  peppermint: ['Peppermint tea', '🍵', 'drinks'],
+  chamomile: ['Chamomile tea', '🍵', 'drinks'],
 };
 
 export const AISLES = [
@@ -64,17 +63,6 @@ export const AISLES = [
   ['treats', 'Treats'],
 ];
 
-// Food preferences she can tick, and what each one leaves out
-export const PREFS = [
-  ['vegetarian', 'Vegetarian', ['meat', 'fish']],
-  ['vegan', 'Vegan', ['meat', 'fish', 'dairy', 'egg']],
-  ['nofish', 'No fish', ['fish']],
-  ['nodairy', 'No dairy', ['dairy']],
-  ['noeggs', 'No eggs', ['egg']],
-  ['nonuts', 'No nuts', ['nuts']],
-  ['glutenfree', 'Gluten-free', ['gluten']],
-];
-
 // ---------- what each kind of food does ----------
 // id: [short name, how it helps, foods (best first)]
 export const GOALS = {
@@ -85,12 +73,12 @@ export const GOALS = {
   ginger: ['Ginger', 'Ginger can ease period pain and settle a queasy tummy', ['ginger']],
   protein: ['Protein', 'Protein keeps your energy steady as it climbs this week', ['eggs', 'chicken', 'tofu', 'yogurt', 'lentils', 'salmon']],
   fibre: ['Fibre', 'Fibre keeps digestion moving and helps your body clear hormones it has finished with', ['berries', 'broccoli', 'quinoa', 'oats', 'chickpeas']],
-  gut: ['Gut-friendly', 'Live and fermented foods feed the good bacteria in your gut', ['yogurt', 'kimchi', 'kefir', 'soyayogurt']],
+  gut: ['Gut-friendly', 'Live and fermented foods feed the good bacteria in your gut', ['yogurt', 'kimchi', 'kefir']],
   zinc: ['Zinc', 'Zinc helps skin heal, which can mean fewer breakouts', ['pumpkinseeds', 'chickpeas', 'cashews', 'beef', 'eggs']],
   hydrate: ['Water-rich', 'Watery fruit and veg keep you hydrated, which helps with headaches and bloating', ['cucumber', 'oranges', 'kiwi', 'strawberries']],
   carbs: ['Slow carbs', 'Slow-release carbs keep blood sugar and mood steady, and calm cravings', ['oats', 'sweetpotato', 'brownrice', 'bread', 'quinoa']],
   b6: ['Vitamin B6', 'Vitamin B6 helps your body make mood chemicals, which can soften PMS mood swings', ['bananas', 'chickpeas', 'salmon', 'potatoes', 'chicken']],
-  calcium: ['Calcium', 'Calcium is linked to milder PMS, like mood swings and bloating', ['yogurt', 'soyayogurt', 'milk', 'tofu', 'almonds']],
+  calcium: ['Calcium', 'Calcium is linked to milder PMS, like mood swings and bloating', ['yogurt', 'milk', 'tofu', 'almonds']],
   potassium: ['Potassium', 'Potassium balances out salt, so your body holds on to less water and you feel less bloated', ['bananas', 'avocado', 'cucumber', 'sweetpotato', 'potatoes']],
   mint: ['Peppermint', 'Peppermint relaxes the gut, which helps with bloating and nausea', ['peppermint']],
   calm: ['Calming', 'A warm cup of chamomile helps you wind down and can ease cramps', ['chamomile']],
@@ -202,19 +190,6 @@ export function patternsFor(days, plan, minCycles = 2) {
 
 // ---------- choosing foods ----------
 
-export function excludedTags(prefs = []) {
-  const out = new Set();
-  for (const [id, , tags] of PREFS) if (prefs.includes(id)) tags.forEach((t) => out.add(t));
-  return out;
-}
-export function allowed(foodId, food = {}) {
-  const f = FOODS[foodId];
-  if (!f) return false;
-  if ((food.hidden || []).includes(foodId)) return false;
-  const ex = excludedTags(food.prefs);
-  return !f[3].some((t) => ex.has(t));
-}
-
 const RANK = { phase: 1, pattern: 2, logged: 3 };
 
 // Score goals from a phase and logged things. Earlier goals in a list count a little more.
@@ -244,15 +219,15 @@ function seedOf(key) {
   return Math.floor(Date.parse(key + 'T12:00:00Z') / 86400000);
 }
 
-function pickFood(goal, food, used, seed) {
-  const list = GOALS[goal][2].filter((f) => allowed(f, food) && !used.has(f));
+function pickFood(goal, used, seed) {
+  const list = GOALS[goal][2].filter((f) => !used.has(f));
   if (!list.length) return null;
   return list[Math.abs(seed) % list.length];
 }
 
 // What's good to eat today.
 // Returns { phase, plan, logged, patterns, items: [{ food, goal, why, source }], avoid: [[key, source]] }
-export function todayFoods({ p, days, today, food = {}, fertileOn = true, count = 5 }) {
+export function todayFoods({ p, days, today, fertileOn = true, count = 5 }) {
   const plan = dayPlan(p, 0, days, fertileOn);
   const e = days[today] || {};
   const logged = [...(e.symptoms || []), ...(e.moods || []), ...(e.flow === 'Heavy' ? ['Heavy'] : [])].filter((x) => FOR_LOGGED[x]);
@@ -264,7 +239,7 @@ export function todayFoods({ p, days, today, food = {}, fertileOn = true, count 
   const seed = seedOf(today);
   for (let gi = 0; gi < goals.length && items.length < count; gi++) {
     const g = goals[gi];
-    const f = pickFood(g.goal, food, used, seed + gi);
+    const f = pickFood(g.goal, used, seed + gi);
     if (!f) continue;
     used.add(f);
     items.push({ food: f, goal: g.goal, why: GOALS[g.goal][1], source: g.source });
@@ -274,7 +249,7 @@ export function todayFoods({ p, days, today, food = {}, fertileOn = true, count 
 
 // A shopping list for the next `n` days (today included).
 // Returns { spans: [{ phase, from, to, expected }], patterns, items: [{ food, aisle, goals, from, to, why }] }
-export function shoppingList({ p, days, today, food = {}, fertileOn = true, n = 5, max = 12 }) {
+export function shoppingList({ p, days, today, fertileOn = true, n = 5, max = 12 }) {
   const plans = [];
   for (let i = 0; i < n; i++) plans.push({ key: addDays(today, i), ...dayPlan(p, i, days, fertileOn) });
 
@@ -318,7 +293,7 @@ export function shoppingList({ p, days, today, food = {}, fertileOn = true, n = 
   ranked.forEach((g, gi) => {
     const want = gi < 3 ? 2 : 1;
     let got = 0;
-    const list = GOALS[g.goal][2].filter((f) => allowed(f, food));
+    const list = GOALS[g.goal][2];
     for (let j = 0; j < list.length && got < want; j++) {
       const f = list[(seed + gi + j) % list.length];
       if (byFood.has(f)) {
