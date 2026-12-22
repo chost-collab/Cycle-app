@@ -535,7 +535,7 @@ function todayScreen() {
     // Her period only just ended, so don't suggest a new one. Logging still opens the questions.
     action = `<button class="btn ghost" data-action="open-log" data-date="${today}">Log today</button>`;
   } else {
-    action = `<button class="btn" data-action="open-log" data-date="${today}">Log period started</button>`;
+    action = `<button class="btn" data-action="open-log" data-date="${today}" data-flow="unset">Log period started</button>`;
   }
 
   // Banners
@@ -695,6 +695,11 @@ function openSheet(date) {
   };
   // "Yes, log today" (still on her period): start with yesterday's flow picked, ready to change
   if (ui.nextFlow && !data.days[date] && FLOWS.includes(ui.nextFlow)) ui.draft.flow = ui.nextFlow;
+  // "Log period started": nothing picked yet, so "None" doesn't look chosen
+  if (ui.nextFlow === 'unset' && !data.days[date]) {
+    ui.draft.flow = null;
+    ui.sheet.orig = JSON.stringify(ui.draft);
+  }
   ui.nextFlow = null;
   ui.nextStep = 0;
   ui.nextNote = false;
@@ -769,7 +774,7 @@ function commitSheet() {
   if (!s || !d || s.discard || JSON.stringify(d) === s.orig) return;
   const date = s.date;
   const isPeriod = PERIOD_FLOWS.includes(d.flow);
-  const flow = d.flow === 'None' ? null : d.flow;
+  const flow = !d.flow || d.flow === 'None' ? null : d.flow;
   const empty = !flow && !d.symptoms.length && !d.moods.length && !d.social && !d.libido && !d.workout && !d.note.trim();
   store.update((data) => {
     if (empty) delete data.days[date];
