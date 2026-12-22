@@ -142,8 +142,14 @@ module.exports = async function updates(browser, baseURL, site) {
       }, logged);
       await cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(baseURL).origin, registrationId, data: '' });
       const title = logged ? 'All logged for today' : 'How was today?';
-      await page.waitForFunction(async (t) => (await (await navigator.serviceWorker.ready).getNotifications()).some((n) => n.title === t), title, { timeout: 10000 }).catch(() => {});
-      return page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ title: n.title, body: n.body, actions: n.actions.length, open: n.data.open, silent: n.silent })));
+      // (waitForFunction can't be used: it doesn't wait for answers that arrive later)
+      let shown;
+      for (let i = 0; i < 100; i++) {
+        shown = await page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ title: n.title, body: n.body, actions: n.actions.length, open: n.data.open, silent: n.silent })));
+        if (shown.some((n) => n.title === title)) break;
+        await page.waitForTimeout(100);
+      }
+      return shown;
     };
     const asked = await push(false);
     ok('reminder notification: asks how today was and opens today\'s log', asked.length === 1 && asked[0].title === 'How was today?' && asked[0].actions === 2 && /^log\/\d{4}-\d\d-\d\d$/.test(asked[0].open), JSON.stringify(asked));
