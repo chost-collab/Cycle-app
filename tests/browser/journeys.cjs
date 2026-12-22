@@ -823,9 +823,12 @@ module.exports = async function journeys(browser, baseURL) {
 
     {
       const { ctx, page } = await fresh(browser, { data: d });
+      await page.addInitScript(() => (window.CYCLE_TIMER_URL = ''));
+      await page.reload();
+      await page.waitForSelector('.screen');
       const t = await text(page);
       await page.goto(URL + '#settings');
-      ok('reminders show nowhere until the timer address is filled in', /TIMER_URL = '[^']/.test(fs.readFileSync(path.join(__dirname, '../../js/reminders.js'), 'utf8')) || (!t.includes('Want a reminder') && !(await text(page)).includes('Remind me')));
+      ok('reminders: with no timer address they show nowhere, so emptying it removes them', !t.includes('Want a reminder') && !(await text(page)).includes('Remind me'));
       await ctx.close();
     }
 
