@@ -929,5 +929,36 @@ module.exports = async function journeys(browser, baseURL) {
     }
   }
 
+  // 20. A tapped reminder lands on today's Log pop-up, behind the PIN if there is one
+  {
+    const route = (ctx) => ctx.route('https://timer.test/**', (r) => r.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*' } }));
+    {
+      const { ctx, page } = await fresh(browser, { data: { ...S.pin, notes: [] } });
+      await route(ctx);
+      await page.addInitScript(pretendPush, { on: true });
+      await page.goto(URL + '#log/2026-12-21');
+      await page.reload();
+      await page.waitForSelector('.screen');
+      const locked = (await text(page)).includes('Enter your PIN');
+      for (const k of '1234') await page.click(`[data-action="pin-key"][data-v="${k}"]`);
+      await page.waitForTimeout(200);
+      ok('reminder opening the app with a PIN: PIN first, then today\'s Log pop-up', locked && (await page.isVisible('.sheet')), locked ? 'no Log pop-up after the PIN' : 'PIN was not asked');
+      await ctx.close();
+    }
+    {
+      const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] } });
+      await route(ctx);
+      await page.addInitScript(pretendPush, { on: true });
+      await page.goto(URL + '#calendar');
+      await page.reload();
+      await page.waitForSelector('.screen');
+      await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { open: 'log/2026-12-21' } })));
+      await page.waitForTimeout(200);
+      ok('reminder tapped while the app is already open: today\'s Log pop-up opens', (await page.isVisible('.sheet')) && /today|21 Dec/i.test(await page.textContent('.sheet-date')));
+      ok('no script errors around a tapped reminder', !page.errors.length, page.errors.join('; '));
+      await ctx.close();
+    }
+  }
+
   return results;
 };
