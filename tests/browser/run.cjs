@@ -66,7 +66,10 @@ function copySite() {
   if (!only || only === 'updates') {
     const site = copySite();
     const copy = await serve(site);
-    report('Offline and updates', await require('./updates.cjs')(browser, copy.url, site));
+    // The full browser, since the light one can't show notifications
+    const full = await chromium.launch({ channel: 'chromium' });
+    report('Offline and updates', await require('./updates.cjs')(full, copy.url, site));
+    await full.close();
     copy.server.close();
     fs.rmSync(site, { recursive: true, force: true });
   }

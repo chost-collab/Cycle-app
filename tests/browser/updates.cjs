@@ -122,5 +122,43 @@ module.exports = async function updates(browser, baseURL, site) {
   await ctx.setOffline(false);
 
   await ctx.close();
+
+  // The reminder notification: a real (empty) push delivered to the service worker
+  {
+    const ctx = await browser.newContext(); // a fresh one, without the slowed-down icons
+    await ctx.grantPermissions(['notifications'], { origin: new URL(baseURL).origin });
+    const page = await ctx.newPage();
+    await page.goto(baseURL);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    const cdp = await ctx.newCDPSession(page);
+    const reg = new Promise((r) => cdp.on('ServiceWorker.workerRegistrationUpdated', (e) => e.registrations[0] && r(e.registrations[0].registrationId)));
+    await cdp.send('ServiceWorker.enable');
+    const registrationId = await reg;
+    const push = async (logged) => {
+      await page.evaluate(async (on) => {
+        const n = new Date();
+        const today = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+        await (await caches.open('cycle-reminder-logged')).put('logged', new Response(on ? today : ''));
+      }, logged);
+      await cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(baseURL).origin, registrationId, data: '' });
+      const title = logged ? 'All logged for today' : 'How was today?';
+      // (waitForFunction can't be used: it doesn't wait for answers that arrive later)
+      let shown;
+      for (let i = 0; i < 100; i++) {
+        shown = await page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ title: n.title, body: n.body, actions: n.actions.length, open: n.data.open, silent: n.silent })));
+        if (shown.some((n) => n.title === title)) break;
+        await page.waitForTimeout(100);
+      }
+      return shown;
+    };
+    const asked = await push(false);
+    ok('reminder notification: asks how today was and opens today\'s log', asked.length === 1 && asked[0].title === 'How was today?' && asked[0].actions === 2 && /^log\/\d{4}-\d\d-\d\d$/.test(asked[0].open), JSON.stringify(asked));
+    ok('reminder notification: never mentions periods', !/period|cycle|flow/i.test(asked.map((n) => n.title + n.body).join()));
+    const done = await push(true);
+    ok('reminder notification: quiet and different if today is already logged, and replaces the old one', done.length === 1 && done[0].title === 'All logged for today' && done[0].silent, JSON.stringify(done));
+    for (const f of ['icons/reminder-bear.png', 'icons/reminder-badge.png']) ok(`${f} exists and is kept for offline use`, fs.existsSync(path.join(site, f)) && swText.includes(`'${f}'`));
+    await ctx.close();
+  }
+
   return results;
 };

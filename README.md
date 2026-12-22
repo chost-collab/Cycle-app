@@ -1,8 +1,9 @@
 # Cycle
 
 A private period tracker that installs from a link and runs fully offline.
-Everything she logs is stored only on her phone (browser local storage for this app).
-Nothing is sent anywhere, and there is no account or server.
+Everything she logs is stored only on her phone (browser local storage for this app) and is never sent
+anywhere. There is no account. The one online part is an optional reminder timer, which only knows when to
+nudge her phone (see Reminders).
 
 ## How it's built
 
@@ -13,7 +14,9 @@ Plain HTML, CSS and JavaScript, no build step. GitHub Pages serves the files as 
 - `js/cycle.js`: prediction maths, learned from her own logged periods
 - `js/food.js`: food ideas for today and the shopping list
 - `js/store.js`: saving on the phone, backup and restore
-- `sw.js`: offline support and updates
+- `js/reminders.js`: reminders to log a day
+- `sw.js`: offline support, updates and the reminder notification
+- `timer/`: the small online timer behind reminders, a Cloudflare Worker
 - `manifest.webmanifest`, `icons/`: what makes it installable as an app
 
 ## Making a change
@@ -48,3 +51,26 @@ Each food says how it helps. The ideas are based on:
 
 The shopping list keeps the same picks all week, so ticks stay put. Ticks clear after 7 days.
 She can add her own items and share the list.
+
+## Reminders
+
+She can turn on a reminder to log her day, in Settings or from a one-time offer on Today. It's off until she does.
+She picks a time, and either every day or only after 3 days in a row without a log. Days she has logged are skipped.
+The notification says "How was today?" and never mentions periods.
+
+**How it works.** A web page can't wake a phone at a set time by itself, so a small timer (`timer/worker.js`) does it.
+When reminders are on, the app tells the timer the phone's push address, a signing key made on the phone, when the next
+reminder is due and whether to repeat every 1 or 3 days. Logging a day moves "when the next reminder is due" past that
+day. The push it sends is empty; the words are in `sw.js`.
+
+**Privacy.** The timer is never told her name or anything she logs, and keeps no history or request logs. Whoever owns
+the Cloudflare account could work out whether she has logged that day. Google's push service sees that her phone got a
+push, and when. Turning reminders off deletes the timer's copy, as does not opening the app for 60 days.
+
+**Setting up the timer.** In Cloudflare, create a Worker from this repository, named `cycle-timer`, with `timer` as the
+root directory. Then put its `workers.dev` address in `TIMER_URL` in `js/reminders.js`. While that is empty, reminders
+don't show in the app. Changes in `timer/` go live when they reach `main`. If the app moves to a new address, change
+`APP_ORIGIN` in `timer/wrangler.jsonc`.
+
+**Clock changes.** The timer repeats in steps of exactly 24 hours, so after the clocks change a reminder can be an hour
+out until she next opens the app, which sets it right.

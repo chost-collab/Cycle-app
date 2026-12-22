@@ -1,5 +1,5 @@
 // Everything is saved on this phone only, in the browser's local storage for this app.
-// Nothing is ever sent anywhere.
+// None of it is ever sent anywhere. (Reminders, if she turns them on, only send a time: see reminders.js.)
 
 const KEY = 'cycle-app-data-v1';
 
@@ -49,8 +49,14 @@ export function get() {
   return data;
 }
 
+let afterSave = null;
+export function onSave(fn) {
+  afterSave = fn;
+}
+
 export function save() {
   localStorage.setItem(KEY, JSON.stringify(data));
+  afterSave?.();
   askToKeepData();
 }
 

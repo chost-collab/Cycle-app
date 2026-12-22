@@ -1,0 +1,14 @@
+{
+  // The reminder timer, a small Cloudflare Worker. See README.md in this folder.
+  "name": "cycle-timer",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Keep no request logs
+  "observability": { "enabled": false },
+  // Only the app's own address may use the timer from a browser
+  "vars": { "APP_ORIGIN": "https://chost-collab.github.io" },
+  "durable_objects": { "bindings": [{ "name": "REMINDERS", "class_name": "Reminder" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Reminder"] }]
+}
