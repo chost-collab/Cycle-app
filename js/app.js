@@ -2,6 +2,7 @@ import * as store from './store.js';
 import { STICKERS } from './stickers.js';
 import { EXTRAS } from './extras.js';
 import { FOOD_ICONS } from './food-icons.js';
+import * as reminders from './reminders.js';
 import { predict, dayMarks, findPeriods, learn, todayKey, addDays, diffDays, fromKey, toKey } from './cycle.js';
 import { FOODS, AISLES, GOALS, EASY, FOOD_PHASES, todayFoods, shoppingList, loggedWord } from './food.js';
 
@@ -60,6 +61,7 @@ const ui = {
   installPrompt: null,
   waitingWorker: null,
   surprise: null, // note being shown
+  remindAsk: false, // the "before you turn this on" pop-up
   pinSetup: null, // { first: '' , stage: 'first'|'confirm', entry: '' }
 };
 
@@ -135,6 +137,7 @@ window.addEventListener('hashchange', () => {
   const sheetMove = !!ui.sheet || route().name === 'log';
   ui.surprise = null;
   ui.phaseInfo = null;
+  ui.remindAsk = false;
   if (ui.sheet && route().name !== 'log') commitSheet(); // closing the Log pop-up saves it
   if (!ui.sheet) ui.draft = null;
   render();
@@ -193,6 +196,7 @@ function render() {
     if (r.name === 'log' && ui.sheet) html += sheetHtml();
     else ui.lastRoute = r.name;
     if (ui.surprise) html += surpriseOverlay();
+    else if (ui.remindAsk) html += remindAsk();
     else if (ui.phaseInfo && PHASES[ui.phaseInfo]) html += phaseInfo();
   }
   app.classList.toggle('with-nav', withNav);
@@ -571,6 +575,18 @@ function todayScreen() {
         <p class="muted small">Leave a kind note for your future self. It might pop up on a day you need it.</p>
         <div class="btn-row"><button class="btn purple small" data-action="note-nudge" data-v="write" data-p="${lastP.start}">Write a note</button>
         <button class="btn ghost small" data-action="note-nudge" data-v="later" data-p="${lastP.start}">Not now</button></div>
+      </div></div>`;
+  }
+
+  // One-time offer of reminders to log
+  if (reminders.available() && !reminders.isOn() && !data.reminderOffered && p.hasData) {
+    banners += `<div class="banner note-banner hide-compact">
+      ${bear('SetupCalendar', 56)}
+      <div class="note-banner-text">
+        <p><b>Want a reminder to log?</b></p>
+        <p class="muted small">A small nudge in the evening, only on days you haven't logged yet.</p>
+        <div class="btn-row"><button class="btn purple small" data-action="remind-ask">Turn on</button>
+        <button class="btn ghost small" data-action="remind-no">No thanks</button></div>
       </div></div>`;
   }
 
@@ -1068,9 +1084,10 @@ function settingsScreen() {
       <a class="link-btn" href="#notes" style="text-decoration:none">Notes to future me ${icon.chev}</a>
       ${(data.profile || {}).from || (data.profile || {}).msg ? `<a class="link-btn" href="#gift" style="text-decoration:none">Your gift message ${icon.chev}</a>` : ''}
     </div>
+    ${reminderCard()}
     <div class="card">
       <h2>Your data</h2>
-      <p class="muted small">Everything is stored only on this phone. Save a backup now and then, so nothing is lost if the phone is reset.${data.lastBackup ? ` Last backup: ${dayMonth(data.lastBackup.slice(0, 10))}.` : ''}</p>
+      <p class="muted small">Everything you log is stored only on this phone. Save a backup now and then, so nothing is lost if the phone is reset.${data.lastBackup ? ` Last backup: ${dayMonth(data.lastBackup.slice(0, 10))}.` : ''}</p>
       <div class="btn-row"><button class="btn purple small" data-action="backup">Save backup</button>
       <button class="btn ghost small" data-action="restore">Restore</button></div>
     </div>
@@ -1110,6 +1127,49 @@ function settingsScreen() {
     </div>
     <p class="muted small center">Cycle · private, on-device</p>
   </section>`;
+}
+
+// ---------- Reminders ----------
+
+function reminderCard() {
+  if (!reminders.available()) return '';
+  const on = reminders.isOn();
+  const { time, every } = reminders.prefs();
+  const often = (n, label) =>
+    `<button data-action="remind-every" data-v="${n}" aria-pressed="${every === n}">${label}</button>`;
+  return `<div class="card">
+      <div class="row" style="padding:0"><div><h2>Remind me to log</h2><p class="muted small">Skips days you've already logged.</p></div>
+      <input type="checkbox" role="switch" class="switch" data-input="remind" ${on ? 'checked' : ''} aria-label="Remind me to log"></div>
+      ${!on && reminders.isBlocked() ? `<p class="small">Notifications are blocked. Allow them for Cycle in your phone's settings first.</p>` : ''}
+      ${on ? `<h3 id="often">How often</h3>
+      <div class="seg" role="group" aria-labelledby="often">${often(1, 'Every day')}${often(3, 'If I miss 3 days')}</div>
+      <label for="remind-time">Around</label>
+      <input type="time" id="remind-time" value="${time}" data-input="remind-time" required>` : ''}
+    </div>`;
+}
+
+// What the timer knows, said plainly before she turns it on
+function remindAsk() {
+  const from = (store.get().profile || {}).from;
+  return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="remind-title" data-action="remind-close">
+    <div class="card phase-card">
+      ${bear('SetupCalendar', 96)}
+      <h1 id="remind-title" style="font-size:24px">How reminders work</h1>
+      <p style="text-align:left">Your phone tells a small online timer when to nudge you, and to skip days you've logged. ${from ? `${esc(from)} looks after the timer and` : 'Whoever looks after the timer'} could tell whether you've logged, but never what.</p>
+      <p style="text-align:left;width:100%">Everything you log stays on this phone.</p>
+      <button class="btn purple" style="width:100%" data-action="remind-on">Turn on reminders</button>
+      <button class="btn ghost" style="width:100%" data-action="remind-close">Not now</button>
+    </div>
+  </div>`;
+}
+
+async function remindOn(button) {
+  button.disabled = true;
+  const problem = await reminders.turnOn();
+  ui.remindAsk = false;
+  if (!problem) store.update((d) => (d.reminderOffered = true));
+  toast(problem || 'Reminders are on');
+  render();
 }
 
 // ---------- PIN ----------
@@ -1389,6 +1449,28 @@ app.addEventListener('click', (e) => {
     case 'food-share':
       shareList();
       break;
+    case 'remind-ask':
+      ui.remindAsk = true;
+      render();
+      app.querySelector('.phase-card .btn')?.focus();
+      break;
+    case 'remind-close':
+      if (e.target.closest('.phase-card') && !e.target.closest('button')) break; // taps inside the card
+      ui.remindAsk = false;
+      render();
+      break;
+    case 'remind-on':
+      remindOn(el);
+      break;
+    case 'remind-no':
+      store.update((d) => (d.reminderOffered = true));
+      toast('You can turn them on in Settings');
+      render();
+      break;
+    case 'remind-every':
+      store.update((d) => (d.settings.remindEvery = Number(v)));
+      render();
+      break;
     case 'backup':
       backup();
       break;
@@ -1416,6 +1498,7 @@ app.addEventListener('click', (e) => {
       break;
     case 'forgot-pin':
       if (confirm('The only way in without the PIN is to reset the app, which deletes everything on this phone. Reset now?')) {
+        reminders.turnOff();
         store.wipe();
         ui.unlocked = true;
         go('today');
@@ -1430,6 +1513,7 @@ app.addEventListener('click', (e) => {
     }
     case 'wipe':
       if (confirm('Delete all logs and notes from this phone? This cannot be undone.')) {
+        reminders.turnOff();
         store.wipe();
         go('today');
       }
@@ -1471,6 +1555,21 @@ app.addEventListener('change', (e) => {
   if (k === 'profile-name') {
     store.update((d) => (d.profile = { ...(d.profile || {}), name: e.target.value.trim().slice(0, 40) }));
     toast('Saved');
+  }
+  if (k === 'remind') {
+    if (e.target.checked) {
+      ui.remindAsk = true; // stays off until she has read how it works
+      render();
+      app.querySelector('.phase-card .btn')?.focus();
+    } else {
+      reminders.turnOff();
+      toast('Reminders are off');
+      render();
+    }
+  }
+  if (k === 'remind-time') {
+    if (e.target.value) store.update((d) => (d.settings.remindTime = e.target.value));
+    else render(); // cleared: put the saved time back
   }
   if (k === 'fertile') {
     store.update((d) => (d.settings.fertile = e.target.checked));
@@ -1523,6 +1622,10 @@ if ('serviceWorker' in navigator) {
       if (document.visibilityState === 'visible') reg.update().catch(() => {});
     });
   }).catch(() => {});
+  // Tapping a reminder while the app is already open
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data?.open) go(e.data.open);
+  });
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     // Only reload when she tapped "Tap to refresh", never on the very first open.
@@ -1542,5 +1645,12 @@ document.addEventListener('visibilitychange', () => {
   } else if (route().name === 'today') render(); // refresh the date if the day changed
 });
 
+store.onSave(() => reminders.sync()); // logging a day moves the next reminder on
+window.addEventListener('online', () => reminders.sync());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') reminders.sync();
+});
+
 readGiftLink();
 render();
+reminders.sync();

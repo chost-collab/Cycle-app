@@ -227,7 +227,7 @@ p { margin: 0; overflow-wrap: break-word; }
 .pick[aria-pressed='true'].sym { border-color: var(--peach-line); background: var(--peach); color: var(--peach-text); }
 .pick[aria-pressed='true'].mood { border-color: var(--purple); background: var(--lilac-soft); color: var(--lilac-text); }
 
-textarea, input[type='text'], input[type='date'], input[type='password'], input[type='number'] {
+textarea, input[type='text'], input[type='date'], input[type='time'], input[type='password'], input[type='number'] {
   width: 100%; border: 1.5px solid var(--line); border-radius: 14px; padding: 12px;
   font-size: 16px; background: var(--note-bg); line-height: 1.5;
 }
@@ -442,3 +442,21 @@ body.no-scroll { overflow: hidden; }
 .phase-btn .i { width: 22px; height: 22px; border-radius: 11px; background: var(--purple); color: #fff; font-size: 13px; font-weight: 900;
   display: inline-flex; align-items: center; justify-content: center; font-style: italic; font-family: Georgia, serif; flex-shrink: 0; }
 .phase-card p { margin: 0; }
+
+/* ---------- Reminders ---------- */
+.card h3 { margin: 4px 0 -4px; font-size: 14px; font-weight: 800; }
+.switch {
+  appearance: none; -webkit-appearance: none; width: 56px; height: 32px; border-radius: 16px; margin: 0; flex-shrink: 0;
+  background: var(--muted); position: relative; transition: background 0.15s;
+}
+.switch::after {
+  content: ''; position: absolute; left: 4px; top: 4px; width: 24px; height: 24px; border-radius: 12px; background: #fff; transition: transform 0.15s;
+}
+.switch:checked { background: var(--purple); }
+.switch:checked::after { transform: translateX(24px); }
+.seg { display: flex; flex-wrap: wrap; gap: 8px; }
+.seg button {
+  flex: 1 1 130px; min-height: 48px; border-radius: 14px; border: 1.5px solid var(--line); background: transparent;
+  color: var(--text); font-size: 15px; font-weight: 800; padding: 6px;
+}
+.seg button[aria-pressed='true'] { border: 2px solid var(--purple); background: var(--lilac-soft); color: var(--lilac-text); }

@@ -3,6 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { S } = require('./data.cjs');
+const pretendPush = require('./pretend-push.cjs');
 
 // Today's main "Log period started" button opens the Log pop-up: pick Medium and close it (which saves)
 async function logPeriodStart(page) {
@@ -794,6 +795,135 @@ module.exports = async function journeys(browser, baseURL) {
     const day = (await stored(page)).days['2026-12-21'];
     ok('picking Spotting there saves spotting, not a period, and still offers "Log period started"', day?.flow === 'Spotting' && !day.period && (await page.isVisible('text=Log period started')), JSON.stringify(day));
     await ctx.close();
+  }
+
+  // Reminders to log, with a pretend timer (https://timer.test) and push service
+  {
+    const d = JSON.parse(JSON.stringify({ ...S.typical, profile: { name: 'Sam', from: 'Alex', msg: '' } }));
+    delete d.days['2026-12-21'];
+    const KEYS = 'cycle-reminder-v1';
+    // Opens the app with reminders available, keeping a list of what the timer is told
+    const withTimer = async (data, options = {}) => {
+      const { ctx, page } = await fresh(browser, { data });
+      const calls = [];
+      const timer = { up: true, calls };
+      await ctx.route('https://timer.test/**', async (r) => {
+        if (!timer.up) return r.abort();
+        const q = r.request();
+        if (q.method() !== 'OPTIONS') calls.push({ method: q.method(), id: q.url().split('/r/')[1], body: q.postDataJSON() });
+        return r.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'PUT, DELETE', 'Access-Control-Allow-Headers': 'Content-Type' } });
+      });
+      await page.addInitScript(pretendPush, options);
+      await page.reload();
+      await page.waitForSelector('.screen');
+      return { ctx, page, timer, calls };
+    };
+    const when = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'short', timeStyle: 'short' });
+    const settle = (page) => page.waitForTimeout(400);
+
+    {
+      const { ctx, page } = await fresh(browser, { data: d });
+      const t = await text(page);
+      await page.goto(URL + '#settings');
+      ok('reminders show nowhere until the timer address is filled in', /TIMER_URL = '[^']/.test(fs.readFileSync(path.join(__dirname, '../../js/reminders.js'), 'utf8')) || (!t.includes('Want a reminder') && !(await text(page)).includes('Remind me')));
+      await ctx.close();
+    }
+
+    {
+      const { ctx, page, timer, calls } = await withTimer(d);
+      ok('reminders: offered on Today', (await text(page)).includes('Want a reminder to log?'));
+      await page.click('[data-action="remind-ask"]');
+      const pop = await page.locator('.overlay').innerText();
+      ok('reminders: she is told what the timer can tell before turning them on', pop.includes('Alex looks after the timer') && pop.includes('never what') && !calls.length, pop);
+      await page.click('.phase-card .btn.ghost');
+      ok('reminders: Not now leaves them off, and the offer stays', !calls.length && (await text(page)).includes('Want a reminder to log?'));
+
+      timer.up = false;
+      await page.click('[data-action="remind-ask"]');
+      await page.click('[data-action="remind-on"]');
+      await page.waitForSelector('.toast');
+      ok('reminders: if the timer cannot be reached, it says so and they stay off', (await page.locator('.toast').innerText()).includes("Couldn't turn on") && !(await page.evaluate((k) => JSON.parse(localStorage.getItem(k))?.on, KEYS)));
+      timer.up = true;
+
+      await page.click('[data-action="remind-ask"]');
+      await page.click('[data-action="remind-on"]');
+      await page.waitForSelector('.toast:has-text("Reminders are on")');
+      await settle(page);
+      const put = calls.filter((c) => c.method === 'PUT').pop();
+      ok('reminders: turning on asks for tonight at 8pm', put && when(put.body.next) === '21/12/2026, 20:00' && put.body.every === 1, JSON.stringify(put));
+      ok('reminders: the timer is sent only an address, a key and times', put && Object.keys(put.body).sort().join() === 'endpoint,every,key,next' && !JSON.stringify(put).match(/Sam|Alex|Cramps|Headache/), JSON.stringify(put?.body));
+      ok('reminders: the offer goes once they are on', !(await text(page)).includes('Want a reminder to log?'));
+      const id = put.id;
+
+      await page.goto(URL + '#log/2026-12-21');
+      await page.click('.sheet .tile.flow[data-v="Spotting"]');
+      await page.click('.sheet-x');
+      await settle(page);
+      const skip = calls[calls.length - 1];
+      ok('reminders: logging today skips tonight', skip.id === id && when(skip.body.next) === '22/12/2026, 20:00', JSON.stringify(skip));
+
+      const n = calls.length;
+      await page.reload();
+      await page.waitForSelector('.screen');
+      await settle(page);
+      ok('reminders: opening the app again the same day sends nothing new', calls.length === n, `${calls.length - n} extra`);
+
+      await page.goto(URL + '#settings');
+      await page.click('[data-action="remind-every"][data-v="3"]');
+      await settle(page);
+      ok('reminders: "If I miss 3 days" moves it to 3 days after the last log', when(calls[calls.length - 1].body.next) === '24/12/2026, 20:00' && calls[calls.length - 1].body.every === 3);
+      await page.fill('#remind-time', '07:30');
+      await page.locator('#remind-time').blur();
+      await settle(page);
+      ok('reminders: changing the time is passed on', when(calls[calls.length - 1].body.next) === '24/12/2026, 07:30', JSON.stringify(calls[calls.length - 1]));
+
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="backup"]')]);
+      const file = fs.readFileSync(await dl.path(), 'utf8');
+      ok('reminders: the phone\'s key and push address are not in the backup', !file.includes(id) && !file.includes('fcm.googleapis') && !file.includes(put.body.key.d));
+
+      timer.up = false;
+      await page.click('.switch');
+      await settle(page);
+      ok('reminders: turning off with no signal stops the push address', (await page.evaluate(() => window.pretend.sub)) === null && !(await page.isChecked('.switch')));
+      timer.up = true;
+      await page.reload();
+      await page.waitForSelector('.screen');
+      await settle(page);
+      const last = calls[calls.length - 1];
+      ok('reminders: and the timer is told to delete it once back online', last.method === 'DELETE' && last.id === id, JSON.stringify(last));
+      ok('reminders: no script errors', !page.errors.length, page.errors.join('; '));
+      await ctx.close();
+    }
+
+    {
+      const { ctx, page, calls } = await withTimer(d);
+      await page.click('[data-action="remind-no"]');
+      await page.reload();
+      await page.waitForSelector('.screen');
+      ok('reminders: No thanks hides the offer for good', !(await text(page)).includes('Want a reminder to log?') && !calls.length);
+      await page.goto(URL + '#settings');
+      await page.click('.switch');
+      ok('reminders: the Settings switch explains first and stays off', (await page.isVisible('[data-action="remind-on"]')) && !(await page.isChecked('.switch')));
+      await page.click('[data-action="remind-on"]');
+      await page.waitForSelector('.toast:has-text("Reminders are on")');
+      ok('reminders: the switch shows on', await page.isChecked('.switch'));
+      const id = calls[calls.length - 1].id;
+      await page.click('[data-action="wipe"]');
+      await settle(page);
+      ok('reminders: deleting all data turns them off and tells the timer', calls.some((c) => c.method === 'DELETE' && c.id === id) && !(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).on, KEYS)));
+      await ctx.close();
+    }
+
+    {
+      const { ctx, page, calls } = await withTimer(d, { permission: 'denied' });
+      await page.goto(URL + '#settings');
+      ok('reminders: says so when notifications are blocked on the phone', (await text(page)).includes('Notifications are blocked'));
+      await page.click('.switch');
+      await page.click('[data-action="remind-on"]');
+      await page.waitForSelector('.toast');
+      ok('reminders: stay off when notifications are blocked', !(await page.isChecked('.switch')) && !calls.length);
+      await ctx.close();
+    }
   }
 
   return results;

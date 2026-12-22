@@ -6,6 +6,7 @@
 const path = require('path');
 const { S } = require('./data.cjs');
 const pageChecks = require('./page-checks.cjs');
+const pretendPush = require('./pretend-push.cjs');
 
 // Today's main "Log period started" button opens the Log pop-up: pick Medium and close it (which saves)
 async function logPeriodStart(page) {
@@ -23,6 +24,7 @@ for (const z of [1, 1.3]) setups.push({ name: `390px phone, ${Math.round(z * 100
 for (const z of [1, 1.15, 1.3]) setups.push({ name: `cover screen, ${Math.round(z * 100)}% text`, w: 300 / z, h: 312 / z });
 
 // [data, label, address, buttons to tap first]
+// A button starting with "." is a CSS class. A last "offer" or "on" makes reminders available (see pretend-push.cjs).
 // A button name starting with "?" is optional: if it isn't shown at this size
 // (for example the phase button, hidden on the cover screen), the screen is skipped.
 const screens = [
@@ -78,6 +80,9 @@ const screens = [
   ['late', 'food late', '#food'],
   ['foodEmpty', 'food with nothing logged', '#food'],
   ['foodBusy', 'food, ticks and long extras', '#food'],
+  ['typical', 'today with the reminder offer', '#today', [], 'offer'],
+  ['longText', 'how reminders work pop-up', '#settings', ['.switch'], 'offer'],
+  ['typical', 'settings with reminders on', '#settings', [], 'on'],
 ];
 
 module.exports = async function layout(browser, baseURL, outDir) {
@@ -87,7 +92,7 @@ module.exports = async function layout(browser, baseURL, outDir) {
   let skipped = 0;
   for (const s of setups) {
     for (const theme of ['light', 'dark']) {
-      for (const [data, label, hash, taps] of screens) {
+      for (const [data, label, hash, taps, reminders] of screens) {
         const ctx = await browser.newContext({
           viewport: { width: Math.round(s.w), height: Math.round(s.h) },
           deviceScaleFactor: 1,
@@ -103,6 +108,7 @@ module.exports = async function layout(browser, baseURL, outDir) {
           const page = await ctx.newPage();
           const errors = [];
           page.on('pageerror', (e) => errors.push(e.message));
+          if (reminders) await page.addInitScript(pretendPush, { on: reminders === 'on' });
           await page.goto(baseURL);
           await page.evaluate((d) => localStorage.setItem('cycle-app-data-v1', JSON.stringify(d)), S[data]);
           await page.goto(baseURL + hash);
@@ -110,7 +116,7 @@ module.exports = async function layout(browser, baseURL, outDir) {
           await page.waitForSelector('.screen');
           let hidden = false;
           for (const a of taps || []) {
-            const sel = `[data-action="${a.replace(/^\?/, '')}"]`;
+            const sel = a.startsWith('.') ? a : `[data-action="${a.replace(/^\?/, '')}"]`;
             if (a.startsWith('?') && !(await page.isVisible(sel))) { hidden = true; break; }
             await page.click(sel, { timeout: 5000 });
           }
