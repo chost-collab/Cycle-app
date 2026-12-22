@@ -752,5 +752,47 @@ module.exports = async function journeys(browser, baseURL) {
       await ctx.close();
     }
   }
+  // 19. Today's main button in the days after a period, and nothing saved by accident
+  {
+    const base = { ...S.onPeriod, notes: [] }; // period 19 to 21 Dec
+    const seen = [];
+    for (const n of [1, 2, 7, 8]) {
+      const day = new Date(Date.UTC(2026, 11, 21 + n, 10));
+      const { ctx, page } = await fresh(browser, { data: base, time: day.toISOString() });
+      seen.push(await page.evaluate(() => [...document.querySelectorAll('.screen button, .screen h2')].map((x) => x.textContent.trim()).find((t) => /^(Still on your period\?|Log today|Log period started)$/.test(t)) || '?'));
+      await ctx.close();
+    }
+    ok('after a period: asks "Still on your period?" the next day, "Log today" for a week, then "Log period started"', seen.join('|') === 'Still on your period?|Log today|Log today|Log period started', seen.join(' | '));
+  }
+  {
+    const d = JSON.parse(JSON.stringify(S.onPeriod));
+    d.notes = [];
+    d.days['2026-12-21'].flow = 'Heavy';
+    const { ctx, page } = await fresh(browser, { data: d, time: '2026-12-22T10:00:00Z' });
+    await page.click('text=Yes, log today');
+    await page.waitForSelector('.sheet');
+    const picked = await page.$$eval('.sheet [data-kind="flow"][aria-pressed="true"]', (x) => x.map((e) => e.dataset.v).join());
+    await page.click('.sheet-x');
+    await page.waitForTimeout(200);
+    const day = (await stored(page)).days['2026-12-22'];
+    ok('"Yes, log today" starts with yesterday\'s flow and closing saves it', picked === 'Heavy' && day?.period && day.flow === 'Heavy', `picked ${picked}, saved ${JSON.stringify(day)}`);
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] } });
+    await page.click('text=Log period started');
+    await page.waitForSelector('.sheet');
+    await page.click('.sheet-x');
+    await page.waitForTimeout(200);
+    ok('"Log period started" closed without picking anything starts no period', !(await stored(page)).days['2026-12-21']?.period);
+    await page.click('text=Log period started');
+    await page.click('.sheet [data-kind="flow"][data-v="Spotting"]');
+    await page.click('.sheet-x');
+    await page.waitForTimeout(200);
+    const day = (await stored(page)).days['2026-12-21'];
+    ok('picking Spotting there saves spotting, not a period, and still offers "Log period started"', day?.flow === 'Spotting' && !day.period && (await page.isVisible('text=Log period started')), JSON.stringify(day));
+    await ctx.close();
+  }
+
   return results;
 };
