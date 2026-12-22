@@ -782,6 +782,8 @@ module.exports = async function journeys(browser, baseURL) {
     const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] } });
     await page.click('text=Log period started');
     await page.waitForSelector('.sheet');
+    const pressed = await page.$$eval('.sheet [data-kind="flow"][aria-pressed="true"]', (x) => x.map((e) => e.dataset.v).join());
+    ok('"Log period started" opens with no bleeding option picked (not even None)', pressed === '', pressed);
     await page.click('.sheet-x');
     await page.waitForTimeout(200);
     ok('"Log period started" closed without picking anything starts no period', !(await stored(page)).days['2026-12-21']?.period);
