@@ -14,7 +14,7 @@ async function keys() {
   return { pair, key: { x, y, d } };
 }
 const { pair, key } = await keys();
-const reminder = (over = {}) => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/abc', key, next: NOW + 8 * 3600e3, every: 1, ...over });
+const reminder = (over = {}) => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/abc', key, times: [NOW + 8 * 3600e3], every: 1, ...over });
 
 function setup(t, status = 201) {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
@@ -40,6 +40,7 @@ function setup(t, status = 201) {
   return {
     sent, ctl,
     stored: () => map.get('reminder'),
+    save: (r) => map.set('reminder', r),
     alarmAt: () => alarm,
     call: (method, body, headers = { Origin: ORIGIN }, path = '/r/' + ID) =>
       worker.fetch(new Request('https://timer.example' + path, { method, headers, body: body && JSON.stringify(body) }), env),
@@ -55,7 +56,7 @@ test('stores only what it needs and sets the alarm', async (t) => {
   const res = await s.call('PUT', reminder({ name: 'Sam', symptoms: ['Cramps'] }));
   assert.equal(res.status, 204);
   assert.equal(res.headers.get('Access-Control-Allow-Origin'), ORIGIN);
-  assert.deepEqual(Object.keys(s.stored()).sort(), ['endpoint', 'every', 'key', 'next', 'seen']);
+  assert.deepEqual(Object.keys(s.stored()).sort(), ['endpoint', 'every', 'key', 'seen', 'times']);
   assert.equal(s.alarmAt(), NOW + 8 * 3600e3);
 });
 
@@ -78,10 +79,50 @@ test('every 3 days', async (t) => {
   assert.equal(s.alarmAt(), NOW + 8 * 3600e3 + 3 * DAY);
 });
 
+test('a run of days: one push each, then everything is deleted', async (t) => {
+  const s = setup(t);
+  const times = [30, 31, 33].map((d) => NOW + d * DAY);
+  await s.call('PUT', reminder({ times, every: 0 }));
+  for (const at of times) {
+    assert.equal(s.alarmAt(), at);
+    await s.fire();
+  }
+  assert.equal(s.sent.length, 3);
+  assert.equal(s.stored(), undefined);
+  assert.equal(s.alarmAt(), null);
+});
+
+test('a run of days more than 60 days ahead is still sent', async (t) => {
+  const s = setup(t);
+  await s.call('PUT', reminder({ times: [NOW + 65 * DAY], every: 0 }));
+  await s.fire();
+  assert.equal(s.sent.length, 1);
+});
+
+test('a run of days carries on after a busy spell', async (t) => {
+  const s = setup(t, 503);
+  await s.call('PUT', reminder({ times: [NOW + DAY, NOW + 2 * DAY], every: 0 }));
+  await s.fire();
+  s.ctl.status = 201;
+  await s.fire();
+  assert.equal(s.alarmAt(), NOW + 2 * DAY);
+});
+
+test('still understands app v35 and what the first timer saved', async (t) => {
+  const s = setup(t);
+  const { times, ...old } = reminder({ next: NOW + 8 * 3600e3, every: 3 });
+  assert.equal((await s.call('PUT', old)).status, 204);
+  s.save({ ...old, seen: NOW });
+  await s.fire();
+  assert.equal(s.sent.length, 1);
+  assert.deepEqual(s.stored().times, [NOW + 8 * 3600e3 + 3 * DAY]);
+  assert.equal('next' in s.stored(), false);
+});
+
 test('logging a day moves the reminder on, so that day is skipped', async (t) => {
   const s = setup(t);
   await s.call('PUT', reminder());
-  await s.call('PUT', reminder({ next: NOW + 8 * 3600e3 + DAY }));
+  await s.call('PUT', reminder({ times: [NOW + 8 * 3600e3 + DAY] }));
   assert.equal(s.alarmAt(), NOW + 8 * 3600e3 + DAY);
 });
 
@@ -89,9 +130,9 @@ test('logging while a push is being sent keeps the newer time', async (t) => {
   const s = setup(t);
   await s.call('PUT', reminder());
   const later = NOW + 9 * 3600e3 + DAY;
-  s.ctl.during = () => s.call('PUT', reminder({ next: later }));
+  s.ctl.during = () => s.call('PUT', reminder({ times: [later] }));
   await s.fire();
-  assert.equal(s.stored().next, later);
+  assert.equal(s.stored().times[0], later);
   assert.equal(s.alarmAt(), later);
 });
 
@@ -149,9 +190,9 @@ test('turns away bad requests', async (t) => {
   assert.equal(await status('PUT', reminder({ endpoint: 'https://example.com/x' })), 400);
   assert.equal(await status('PUT', reminder({ endpoint: 'http://fcm.googleapis.com/x' })), 400);
   assert.equal(await status('PUT', reminder({ endpoint: 'https://fcm.googleapis.com.evil.com/x' })), 400);
-  assert.equal(await status('PUT', reminder({ next: NOW + 30 * DAY })), 400);
-  assert.equal(await status('PUT', reminder({ next: 'soon' })), 400);
-  assert.equal(await status('PUT', reminder({ every: 0 })), 400);
+  for (const times of [[NOW + 200 * DAY], ['soon'], [], 'x', [NOW + 2, NOW + 1], Array.from({ length: 41 }, (_, i) => NOW + i)])
+    assert.equal(await status('PUT', reminder({ times })), 400);
+  for (const every of [-1, 8, 1.5, '1', null]) assert.equal(await status('PUT', reminder({ every })), 400);
   assert.equal(await status('PUT', reminder({ key: { x: 'a', y: 'b', d: 'c' } })), 400);
   assert.equal(await status('PUT', reminder({ pad: 'x'.repeat(5000) })), 413);
   assert.equal(await status('PUT', reminder(), { Origin: 'https://other.example' }), 403);
