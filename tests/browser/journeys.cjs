@@ -1045,5 +1045,116 @@ module.exports = async function journeys(browser, baseURL) {
     await ctx.close();
   }
 
+  // 22. One prompt card at a time: each way of dealing with a card brings up the next one,
+  // and a card that is waiting or hidden is never marked as seen
+  {
+    const allDue = { ...S.fertile, lastBackup: null, reminderOffered: false }; // backup, reminder offer and note all due
+    const backedUp = { ...allDue, lastBackup: '2026-12-20T10:00:00Z' };
+    const cards = (page) => page.$$eval('.banner', (x) => x.map((e) => e.querySelector('p b')?.textContent));
+    const shown = (page) => page.$$eval('.banner', (x) => x.filter((e) => e.offsetParent).map((e) => e.querySelector('p b')?.textContent));
+    const saved = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY);
+    const timer = async (ctx, calls) => {
+      await ctx.route(/workers\.dev/, (r) => { calls.push('real timer'); return r.abort(); });
+      await ctx.route('https://timer.test/**', (r) => { calls.push(r.request().method()); return r.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'PUT, DELETE', 'Access-Control-Allow-Headers': 'Content-Type' } }); });
+    };
+
+    // Chrome offers to install: that card comes before the backup, and once installed the backup card shows
+    {
+      const { ctx, page } = await fresh(browser, { data: allDue });
+      await page.evaluate(() => { const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = () => Promise.resolve(); window.dispatchEvent(e); });
+      await page.waitForTimeout(100);
+      const offered = await cards(page);
+      await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+      await page.waitForTimeout(100);
+      const installed = await cards(page);
+      ok('install card comes first; once installed the backup card shows', offered.join() === 'Add Cycle to your home screen' && installed.join() === 'Time for a backup', `${offered} > ${installed}`);
+      await ctx.close();
+    }
+    // Save backup (not Later) brings up the reminder offer, and the backup card stays away after a reload
+    {
+      const { ctx, page } = await fresh(browser, { data: allDue });
+      await page.click('.banner [data-action="backup"]');
+      await page.waitForTimeout(200);
+      const now = await cards(page);
+      await page.reload();
+      await page.waitForSelector('.screen');
+      const later = await cards(page);
+      ok('Save backup on the card brings up the reminder offer, also after a reload', now.join() === 'Want a reminder to log?' && later.join() === now.join(), `${now} / ${later}`);
+      await ctx.close();
+    }
+    // Backup "Later" holds for 30 days, then the backup card is back in front
+    {
+      const { ctx, page } = await fresh(browser, { data: allDue });
+      await page.click('.banner [data-action="dismiss-backup"]');
+      const d = await saved(page);
+      await ctx.close();
+      const r = await fresh(browser, { data: d, time: '2027-01-22T10:00:00Z' });
+      ok('backup "Later" brings it back in front after 30 days', (await cards(r.page)).join() === 'Time for a backup', (await cards(r.page)).join());
+      await r.ctx.close();
+    }
+    // Reminder offer: "Not now" in the pop-up and a tap outside it leave the offer; turning reminders on brings up the note card
+    {
+      const calls = [];
+      const { ctx, page } = await fresh(browser, { data: backedUp });
+      await timer(ctx, calls);
+      await page.addInitScript(pretendPush, {});
+      await page.reload();
+      await page.waitForSelector('.screen');
+      const seen = [await cards(page)];
+      await page.click('[data-action="remind-ask"]');
+      await page.click('.overlay .btn.ghost');
+      seen.push(await cards(page));
+      await page.click('[data-action="remind-ask"]');
+      await page.mouse.click(5, 5);
+      seen.push(await cards(page));
+      await page.click('[data-action="remind-ask"]');
+      await page.click('.overlay [data-action="remind-on"]');
+      await page.waitForTimeout(400);
+      seen.push(await cards(page));
+      ok('reminder offer stays after "Not now" or a tap outside; turning reminders on brings up the note card', seen.map(String).join(' > ') === 'Want a reminder to log? > Want a reminder to log? > Want a reminder to log? > Feeling good today?', seen.map(String).join(' > '));
+      ok('turning reminders on from the card uses only the pretend timer', calls.includes('PUT') && !calls.includes('real timer'), calls.join(', '));
+      await ctx.close();
+    }
+    // Reminders turned on in Settings instead: the offer goes, and the note card gets its turn
+    {
+      const calls = [];
+      const { ctx, page } = await fresh(browser, { data: backedUp, hash: '#settings' });
+      await timer(ctx, calls);
+      await page.addInitScript(pretendPush, {});
+      await page.reload();
+      await page.waitForSelector('.screen');
+      await page.click('[data-input="remind"]');
+      await page.click('.overlay [data-action="remind-on"]');
+      await page.waitForTimeout(400);
+      await page.goto(URL + '#today');
+      await page.waitForSelector('.screen');
+      ok('reminders turned on in Settings: Today moves on to the note card', (await cards(page)).join() === 'Feeling good today?' && !calls.includes('real timer'), `${await cards(page)}; timer: ${calls.join(', ')}`);
+      await ctx.close();
+    }
+    // Waiting behind another card, or hidden on small screens, is not the same as seen
+    {
+      const { ctx, page } = await fresh(browser, { data: allDue });
+      await page.goto(URL + '#calendar');
+      await page.goto(URL + '#today');
+      await page.waitForSelector('.screen');
+      const d = await saved(page);
+      ok('Today has one card, and the ones waiting behind it are not marked as seen', (await cards(page)).length === 1 && !d.reminderOffered && !d.notePromptFor, `${await cards(page)}; ${JSON.stringify({ reminderOffered: d.reminderOffered, notePromptFor: d.notePromptFor })}`);
+      await ctx.close();
+    }
+    for (const [label, w, h] of [['cover screen', 300, 312], ['200% text', 206, 470]]) {
+      const { ctx, page } = await fresh(browser, { data: allDue, w, h });
+      const small = await shown(page);
+      await page.goto(URL + '#calendar');
+      await page.goto(URL + '#today');
+      await page.waitForSelector('.screen');
+      const d = await saved(page);
+      await page.setViewportSize({ width: 412, height: 940 });
+      await page.waitForTimeout(150);
+      const big = await shown(page);
+      ok(`${label}: no prompt card shows or is marked as seen; the main screen then shows the backup card`, !small.length && !d.reminderOffered && !d.notePromptFor && !d.backupNudgeDismissed && !d.lastBackup && big.join() === 'Time for a backup', `small: ${small}; big: ${big}; saved: ${JSON.stringify({ reminderOffered: d.reminderOffered, notePromptFor: d.notePromptFor, backupNudgeDismissed: d.backupNudgeDismissed })}`);
+      await ctx.close();
+    }
+  }
+
   return results;
 };
