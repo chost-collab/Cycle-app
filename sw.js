@@ -1,6 +1,6 @@
 // Keeps the app working offline. Bump VERSION whenever any file changes,
 // so phones pick up the update.
-const VERSION = 'v32';
+const VERSION = 'v33';
 const CACHE = 'cycle-' + VERSION;
 const FILES = [
   './',
@@ -13,6 +13,24 @@ const FILES = [
   'js/stickers.js',
   'js/extras.js',
   'js/food.js',
+  'js/food-icons.js',
+  'img/food/almonds.svg',
+  'img/food/bread.svg',
+  'img/food/brownrice.svg',
+  'img/food/cashews.svg',
+  'img/food/chia.svg',
+  'img/food/chickpeas.svg',
+  'img/food/crackers.svg',
+  'img/food/darkchoc.svg',
+  'img/food/flax.svg',
+  'img/food/kefir.svg',
+  'img/food/kimchi.svg',
+  'img/food/oats.svg',
+  'img/food/peppers.svg',
+  'img/food/pumpkinseeds.svg',
+  'img/food/tofu.svg',
+  'img/food/walnuts.svg',
+  'img/food/yogurt.svg',
   'fonts/nunito-latin.woff2',
   'icons/icon-192.png',
   'icons/icon-512.png',

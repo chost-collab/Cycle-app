@@ -17,7 +17,7 @@ export const FOODS = {
   chickpeas: ['Chickpeas', '🫘', 'cupboard'],
   beef: ['Lean beef', '🥩', 'protein'],
   chicken: ['Chicken', '🍗', 'protein'],
-  salmon: ['Salmon', '🐟', 'protein'],
+  salmon: ['Salmon', '🍣', 'protein'],
   sardines: ['Sardines', '🐟', 'protein'],
   eggs: ['Eggs', '🥚', 'protein'],
   tofu: ['Tofu', '🍱', 'protein'],
@@ -50,7 +50,7 @@ export const FOODS = {
   kimchi: ['Kimchi or sauerkraut', '🫙', 'veg'],
   ginger: ['Fresh ginger', '🫚', 'veg'],
   peppermint: ['Peppermint tea', '🍵', 'drinks'],
-  chamomile: ['Chamomile tea', '🍵', 'drinks'],
+  chamomile: ['Chamomile tea', '🌼', 'drinks'],
 };
 
 export const AISLES = [

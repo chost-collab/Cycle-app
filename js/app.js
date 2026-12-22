@@ -1,6 +1,7 @@
 import * as store from './store.js';
 import { STICKERS } from './stickers.js';
 import { EXTRAS } from './extras.js';
+import { FOOD_ICONS } from './food-icons.js';
 import { predict, dayMarks, findPeriods, learn, todayKey, addDays, diffDays, fromKey, toKey } from './cycle.js';
 import { FOODS, AISLES, GOALS, EASY, FOOD_PHASES, todayFoods, shoppingList, loggedWord } from './food.js';
 
@@ -943,7 +944,9 @@ function listWords(list) {
   return list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
 }
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-const foodTile = (id) => `<span class="food-emoji" aria-hidden="true">${FOODS[id][1]}</span>`;
+// A food's picture: a drawn SVG where no emoji fits, otherwise the emoji
+const foodTile = (id) =>
+  `<span class="food-emoji" aria-hidden="true">${FOOD_ICONS[id]?.img ? `<img src="${FOOD_ICONS[id].img}" alt="">` : FOODS[id][1]}</span>`;
 
 function foodScreen() {
   const data = store.get();
