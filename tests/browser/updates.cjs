@@ -91,9 +91,35 @@ module.exports = async function updates(browser, baseURL, site) {
 
   // Every file the app loads must be in the offline list
   const swText = fs.readFileSync(path.join(site, 'sw.js'), 'utf8');
-  const appText = fs.readFileSync(path.join(site, 'js/app.js'), 'utf8');
-  const missing = [...appText.matchAll(/from '\.\/([^']+)'/g)].map((m) => 'js/' + m[1]).filter((f) => !swText.includes(`'${f}'`));
+  const jsFiles = fs.readdirSync(path.join(site, 'js')).filter((f) => f.endsWith('.js'));
+  const jsText = jsFiles.map((f) => fs.readFileSync(path.join(site, 'js', f), 'utf8')).join('\n');
+  const missing = [...new Set([...jsText.matchAll(/from '\.\/([^']+)'/g)].map((m) => 'js/' + m[1]))].filter((f) => !swText.includes(`'${f}'`));
   ok('every script the app loads is kept for offline use', !missing.length, 'missing from sw.js: ' + missing.join(', '));
+  const images = [...new Set([...jsText.matchAll(/'(img\/[^']+\.(?:svg|png|webp))'/g)].map((m) => m[1]))];
+  const noFile = images.filter((f) => !fs.existsSync(path.join(site, f)));
+  const notKept = images.filter((f) => !swText.includes(`'${f}'`));
+  ok(`every picture the app shows exists and is kept for offline use (${images.length})`, !noFile.length && !notKept.length, [noFile.length && 'missing files: ' + noFile.join(', '), notKept.length && 'missing from sw.js: ' + notKept.join(', ')].filter(Boolean).join('; '));
+
+  // After the updates, the pictures still come up with no connection
+  await ctx.setOffline(true);
+  const offlinePics = await page.evaluate(async (list) => {
+    const bad = [];
+    for (const f of list) {
+      const r = await fetch(f).catch(() => null);
+      if (!r || !r.ok || !(await r.text()).includes('<svg')) bad.push(f);
+    }
+    return bad;
+  }, images.filter((f) => f.endsWith('.svg')));
+  ok('offline after an update: every food picture is still there', !offlinePics.length, offlinePics.join(', '));
+  await page.goto(baseURL + '#food');
+  await page.waitForSelector('.food-screen', { timeout: 5000 }).catch(() => {});
+  const broken = await page.evaluate(async () => {
+    const imgs = [...document.querySelectorAll('.food-screen img')];
+    await Promise.all(imgs.map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; }))));
+    return { shown: imgs.length, broken: imgs.filter((i) => !i.naturalWidth).map((i) => i.getAttribute('src')) };
+  });
+  ok(`offline after an update: Food tab pictures load (${broken.shown})`, (await page.isVisible('.food-screen')) && broken.shown > 0 && !broken.broken.length, `${broken.shown} pictures, broken: ${broken.broken.join(', ')}`);
+  await ctx.setOffline(false);
 
   await ctx.close();
   return results;
