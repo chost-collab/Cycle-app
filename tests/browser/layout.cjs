@@ -111,7 +111,11 @@ module.exports = async function layout(browser, baseURL, outDir) {
           const page = await ctx.newPage();
           const errors = [];
           page.on('pageerror', (e) => errors.push(e.message));
-          if (reminders) await page.addInitScript(pretendPush, { on: reminders === 'on' });
+          if (reminders) {
+            // The pretend timer answers here, so the page never tries the network for it
+            await ctx.route('https://timer.test/**', (r) => r.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'PUT, DELETE', 'Access-Control-Allow-Headers': 'Content-Type' } }));
+            await page.addInitScript(pretendPush, { on: reminders === 'on' });
+          }
           await page.goto(baseURL);
           await page.evaluate((d) => localStorage.setItem('cycle-app-data-v1', JSON.stringify(d)), S[data]);
           await page.goto(baseURL + hash);
