@@ -327,8 +327,20 @@ module.exports = async function journeys(browser, baseURL) {
     ok('Back from Notes returns to Today, prompt gone', (await page.evaluate(() => location.hash)) === '#today' && !t.includes('Feeling good today?'), await page.evaluate(() => location.hash));
     await ctx.close();
   }
+  // 8d. Backup, reminder offer and note all due: one card at a time, in that order
+  {
+    const { ctx, page } = await fresh(browser, { data: { ...S.fertile, lastBackup: null, reminderOffered: false } });
+    const cards = () => page.$$eval('.banner p b', (x) => x.map((e) => e.textContent).join(' + '));
+    const seen = [await cards()];
+    for (const a of ['dismiss-backup', 'remind-no', 'note-nudge"][data-v="later']) {
+      await page.click(`.banner [data-action="${a}"]`);
+      seen.push(await cards());
+    }
+    ok('Today shows one prompt card at a time: backup, reminder offer, then note', seen.join(' > ') === 'Time for a backup > Want a reminder to log? > Feeling good today? > ', seen.join(' > '));
+    await ctx.close();
+  }
   for (const [label, data, when] of [['during a period', S.onPeriod, '2026-12-21T10:00:00Z'], ['more than 10 days after', S.typical, '2026-12-21T10:00:00Z'], ['2 days after', S.fertile, '2026-12-14T10:00:00Z']]) {
-    const { ctx, page } = await fresh(browser, { data, time: when });
+    const { ctx, page } = await fresh(browser, { data: { ...data, reminderOffered: true }, time: when });
     ok(`note prompt does not show ${label}`, !(await text(page)).includes('Feeling good today?'));
     await ctx.close();
   }
