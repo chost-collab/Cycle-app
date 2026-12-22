@@ -58,6 +58,7 @@ S.onPeriod = (() => {
 S.fertile = (() => {
   const d = base();
   d.days = periods(chain('2026-08-18', [28, 28, 28, 28]));
+  d.reminderOffered = true; // so the note prompt gets its turn
   return d;
 })();
 

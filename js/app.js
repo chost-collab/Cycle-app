@@ -543,14 +543,15 @@ function todayScreen() {
     action = `<button class="btn" data-action="open-log" data-date="${today}" data-flow="unset">Log period started</button>`;
   }
 
-  // Banners
-  let banners = '';
+  // Prompt cards: only the first of these that applies shows, so the day card stays in view.
+  // The next one appears once she has dealt with it.
+  const prompts = { update: '', install: '', backup: '', remind: '', note: '' };
   if (ui.waitingWorker) {
-    banners += `<div class="banner"><p><b>Update ready</b></p><p class="muted small">A new version of the app is ready. Your data stays as it is.</p>
+    prompts.update = `<div class="banner"><p><b>Update ready</b></p><p class="muted small">A new version of the app is ready. Your data stays as it is.</p>
       <button class="btn purple small" data-action="update-now">Tap to refresh</button></div>`;
   }
   if (ui.installPrompt) {
-    banners += `<div class="banner hide-compact"><p><b>Add Cycle to your home screen</b></p><p class="muted small">So it opens like any other app, even offline.</p>
+    prompts.install = `<div class="banner hide-compact"><p><b>Add Cycle to your home screen</b></p><p class="muted small">So it opens like any other app, even offline.</p>
       <button class="btn purple small" data-action="install">Install</button></div>`;
   }
   const lastB = data.lastBackup ? diffDays(data.lastBackup.slice(0, 10), today) : null;
@@ -558,7 +559,7 @@ function todayScreen() {
   const firstDay = Object.keys(data.days).sort()[0];
   const usingFor = firstDay ? diffDays(firstDay, today) : 0;
   if (usingFor > 30 && (lastB === null || lastB > 30) && nudged > 30) {
-    banners += `<div class="banner hide-compact"><p><b>Time for a backup</b></p>
+    prompts.backup = `<div class="banner hide-compact"><p><b>Time for a backup</b></p>
       <p class="muted small">Save a copy of your data to this phone, just in case.</p>
       <div class="btn-row"><button class="btn purple small" data-action="backup">Save backup</button>
       <button class="btn ghost small" data-action="dismiss-backup">Later</button></div></div>`;
@@ -568,7 +569,7 @@ function todayScreen() {
   const lastP = findPeriods(data.days).filter((x) => x.start <= today).pop();
   const sinceEnd = lastP ? diffDays(lastP.end, today) : -1;
   if (data.notes && lastP && !p.onPeriod && sinceEnd >= 3 && sinceEnd <= 10 && data.notePromptFor !== lastP.start) {
-    banners += `<div class="banner note-banner hide-compact">
+    prompts.note = `<div class="banner note-banner hide-compact">
       ${bear('Note', 56)}
       <div class="note-banner-text">
         <p><b>Feeling good today?</b></p>
@@ -580,7 +581,7 @@ function todayScreen() {
 
   // One-time offer of reminders to log
   if (reminders.available() && !reminders.isOn() && !data.reminderOffered && p.hasData) {
-    banners += `<div class="banner note-banner hide-compact">
+    prompts.remind = `<div class="banner note-banner hide-compact">
       ${bear('SetupCalendar', 56)}
       <div class="note-banner-text">
         <p><b>Want a reminder to log?</b></p>
@@ -606,7 +607,7 @@ function todayScreen() {
         <h1>${hour()}${(data.profile || {}).name ? ', ' + esc(data.profile.name) : ''}</h1></div>
       <a class="icon-btn" href="#settings" aria-label="Settings">${icon.gear}</a>
     </div>
-    ${banners}
+    ${Object.values(prompts).find(Boolean) || ''}
     ${main}
     ${buddyCard(buddyPhase, !!data.days[today])}
     ${action}

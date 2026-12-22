@@ -1,6 +1,6 @@
 // Keeps the app working offline. Bump VERSION whenever any file changes,
 // so phones pick up the update.
-const VERSION = 'v36';
+const VERSION = 'v37';
 const CACHE = 'cycle-' + VERSION;
 const LOGGED = 'cycle-reminder-logged'; // the last day she logged, written by js/reminders.js
 const FILES = [
