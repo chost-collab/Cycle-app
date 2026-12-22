@@ -3,6 +3,15 @@
 // here means editing that copy.
 const fs = require('fs');
 const path = require('path');
+
+// Today's main "Log period started" button opens the Log pop-up: pick Medium and close it (which saves)
+async function logPeriodStart(page) {
+  await page.click('.screen [data-action="open-log"]:text-matches("Log period started|Log today|Yes, log today")', { timeout: 5000 });
+  await page.click('.sheet .tile.flow[data-v="Medium"]');
+  await page.click('.sheet-x');
+  await page.waitForTimeout(200);
+}
+
 // The Today screen's main card (the newer layout) or the older cycle ring
 const TODAY = '.today-card, .ring';
 
@@ -57,8 +66,10 @@ module.exports = async function updates(browser, baseURL, site) {
   await p2.goto(baseURL + '?name=Sam#calendar').catch(() => {});
   ok('offline: opening the gift link again still works', await p2.waitForSelector('.cal-grid', { timeout: 5000 }).then(() => true, () => false));
   await p2.close();
-  await page.click('[data-action="quick-period"]').catch(() => {});
-  ok('offline: logging works', await page.evaluate(() => !!JSON.parse(localStorage.getItem('cycle-app-data-v1')).days['2026-12-21']).catch(() => false));
+  await logPeriodStart(page).catch(() => {});
+  // "today" on the phone's own clock (this check doesn't fake the date)
+  const loggedDay = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  ok('offline: logging works', await page.evaluate((k) => !!JSON.parse(localStorage.getItem('cycle-app-data-v1')).days[k], loggedDay).catch(() => false));
   await page.click('[data-action="close-surprise"]').catch(() => {});
   await ctx.setOffline(false);
 
@@ -76,7 +87,7 @@ module.exports = async function updates(browser, baseURL, site) {
     ok(`update ${n}: after Tap to refresh the new version is running`, running === String(n), `running: ${running}`);
   }
   const data = await page.evaluate(() => JSON.parse(localStorage.getItem('cycle-app-data-v1')));
-  ok('updates leave her data untouched', data.profile.name === 'Sam' && data.days['2026-12-21'] && data.days['2026-12-10']);
+  ok('updates leave her data untouched', data.profile.name === 'Sam' && data.days[loggedDay] && data.days['2026-12-10']);
 
   // Every file the app loads must be in the offline list
   const swText = fs.readFileSync(path.join(site, 'sw.js'), 'utf8');

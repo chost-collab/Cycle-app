@@ -7,6 +7,15 @@ const path = require('path');
 const { S } = require('./data.cjs');
 const pageChecks = require('./page-checks.cjs');
 
+// Today's main "Log period started" button opens the Log pop-up: pick Medium and close it (which saves)
+async function logPeriodStart(page) {
+  await page.click('.screen [data-action="open-log"]:text-matches("Log period started|Log today|Yes, log today")', { timeout: 5000 });
+  await page.click('.sheet .tile.flow[data-v="Medium"]');
+  await page.click('.sheet-x');
+  await page.waitForTimeout(200);
+}
+
+
 const setups = [];
 for (const z of [1, 1.15, 1.3, 1.5, 1.75, 2]) setups.push({ name: `flip main screen, ${Math.round(z * 100)}% text`, w: 412 / z, h: 940 / z });
 for (const z of [1, 1.3]) setups.push({ name: `360px phone, ${Math.round(z * 100)}% text`, w: 360 / z, h: 740 / z });
@@ -108,7 +117,7 @@ module.exports = async function layout(browser, baseURL, outDir) {
           if (hidden) { skipped++; await ctx.close(); continue; }
           if (data === 'surprise') {
             await page.evaluate(() => (Math.random = () => 0));
-            await page.click('[data-action="quick-period"]', { timeout: 5000 });
+            await logPeriodStart(page);
             await page.waitForSelector('.overlay');
           }
           await page.evaluate(() => document.fonts.ready);

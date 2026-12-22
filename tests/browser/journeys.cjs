@@ -4,6 +4,15 @@ const os = require('os');
 const path = require('path');
 const { S } = require('./data.cjs');
 
+// Today's main "Log period started" button opens the Log pop-up: pick Medium and close it (which saves)
+async function logPeriodStart(page) {
+  await page.click('.screen [data-action="open-log"]:text-matches("Log period started|Log today|Yes, log today")', { timeout: 5000 });
+  await page.click('.sheet .tile.flow[data-v="Medium"]');
+  await page.click('.sheet-x');
+  await page.waitForTimeout(200);
+}
+
+
 let URL = '';
 // The Today screen's main card (the newer layout) or the older cycle ring
 const TODAY = '.today-card, .ring';
@@ -127,7 +136,7 @@ module.exports = async function journeys(browser, baseURL) {
   // 4. Quick log, then the next day "Still on your period?" -> It's ended
   {
     const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [] } });
-    await page.click('[data-action="quick-period"]');
+    await logPeriodStart(page);
     let t = await text(page);
     ok('quick log: Period day 1', t.includes('Period day 1'), t.slice(0, 200));
     await ctx.clock.setSystemTime(new Date('2026-12-22T09:00:00Z'));
@@ -136,7 +145,7 @@ module.exports = async function journeys(browser, baseURL) {
     ok('next day: asks "Still on your period?"', t.includes('Still on your period?'), t.slice(0, 300));
     await page.click('[data-action="period-ended"]');
     t = await text(page);
-    ok('after "It\'s ended": offers Log period started', t.includes('Log period started') && !t.includes('Still on your period?'), t.slice(0, 300));
+    ok('after "It\'s ended": offers a gentle Log today, not a new period', t.includes('Log today') && !t.includes('Log period started') && !t.includes('Still on your period?'), t.slice(0, 300));
     await page.reload();
     await page.waitForSelector('.screen');
     t = await text(page);
@@ -265,7 +274,7 @@ module.exports = async function journeys(browser, baseURL) {
     ok('notes screen: 1 note waiting, text hidden', t.includes('1 note waiting') && !t.includes('Be kind to yourself'));
     await page.evaluate(() => (Math.random = () => 0));
     await page.goto(URL + '#today');
-    await page.click('[data-action="quick-period"]');
+    await logPeriodStart(page);
     ok('surprise note appears when logging period start (forced chance)', await page.isVisible('.overlay'));
     await page.click('[data-action="close-surprise"]');
     // log again same period via log screen: should not show again
@@ -285,7 +294,7 @@ module.exports = async function journeys(browser, baseURL) {
     const { ctx, page } = await fresh(browser, { data: S.surprise, hash: '#calendar' });
     await page.goto(URL + '#today');
     await page.evaluate(() => (Math.random = () => 0));
-    await page.click('[data-action="quick-period"]');
+    await logPeriodStart(page);
     await page.goBack();
     await page.waitForTimeout(200);
     ok('pressing Back closes the note pop-up', !(await page.isVisible('.overlay')), 'overlay still showing after Back');
@@ -325,7 +334,7 @@ module.exports = async function journeys(browser, baseURL) {
   {
     const { ctx, page } = await fresh(browser, { data: S.surprise });
     await page.evaluate(() => (Math.random = () => 0));
-    await page.click('[data-action="quick-period"]');
+    await logPeriodStart(page);
     await page.click('[data-action="close-surprise"][data-v="write"]');
     await page.waitForTimeout(200);
     ok('"Write one for future me" on the note pop-up opens Notes and closes the pop-up', (await text(page)).includes('Notes to future me') && !(await page.isVisible('.overlay')));

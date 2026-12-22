@@ -517,18 +517,25 @@ function todayScreen() {
 
   // Main action
   let action;
-  if (p.hasData && data.days[today] && (p.onPeriod || p.maybeStillOn)) {
+  // Days since her last logged period ended (-1 if none yet)
+  const lastEnded = findPeriods(data.days).filter((x) => x.start <= today).pop();
+  const sinceEnded = lastEnded && !p.onPeriod ? diffDays(lastEnded.end, today) : -1;
+  const justEnded = sinceEnded >= 1 && sinceEnded <= 7; // too soon for a new period
+  if (p.hasData && data.days[today] && (p.onPeriod || p.maybeStillOn || justEnded)) {
     // Today is already logged, so offer to change it rather than log it again
     action = `<button class="btn ghost" data-action="open-log" data-date="${today}">Edit today's log</button>`;
   } else if (p.hasData && p.onPeriod) {
     action = `<button class="btn" data-action="open-log" data-date="${today}">Log today's flow</button>`;
   } else if (p.hasData && p.maybeStillOn) {
     action = `<div class="card"><h2>Still on your period?</h2>
-      <div class="btn-row"><button class="btn small" data-action="quick-period">Yes, log today</button>
+      <div class="btn-row"><button class="btn small" data-action="open-log" data-date="${today}" data-flow="${esc(data.days[lastEnded?.end]?.flow || 'Light')}">Yes, log today</button>
       <button class="btn ghost small" data-action="period-ended">It's ended</button></div></div>`;
-    if (data.endedOn === today) action = `<button class="btn" data-action="quick-period">Log period started</button>`;
+    if (data.endedOn === today) action = `<button class="btn ghost" data-action="open-log" data-date="${today}">Log today</button>`;
+  } else if (p.hasData && justEnded) {
+    // Her period only just ended, so don't suggest a new one. Logging still opens the questions.
+    action = `<button class="btn ghost" data-action="open-log" data-date="${today}">Log today</button>`;
   } else {
-    action = `<button class="btn" data-action="quick-period">Log period started</button>`;
+    action = `<button class="btn" data-action="open-log" data-date="${today}">Log period started</button>`;
   }
 
   // Banners
@@ -686,6 +693,9 @@ function openSheet(date) {
     orig: JSON.stringify(ui.draft),
     focus: ui.nextNote ? 'note' : 'q',
   };
+  // "Yes, log today" (still on her period): start with yesterday's flow picked, ready to change
+  if (ui.nextFlow && !data.days[date] && FLOWS.includes(ui.nextFlow)) ui.draft.flow = ui.nextFlow;
+  ui.nextFlow = null;
   ui.nextStep = 0;
   ui.nextNote = false;
 }
@@ -777,17 +787,6 @@ function commitSheet() {
   });
   if (isPeriod && date === todayKey()) maybeSurprise();
   if (!ui.surprise) toast('Saved');
-}
-
-function quickPeriod() {
-  const today = todayKey();
-  store.update((data) => {
-    const e = data.days[today] || {};
-    data.days[today] = { ...e, period: true, flow: e.flow || 'Medium', symptoms: e.symptoms || [], moods: e.moods || [], note: e.note || '' };
-  });
-  maybeSurprise();
-  if (!ui.surprise) toast('Period logged for today');
-  render();
 }
 
 // ---------- Notes to future me ----------
@@ -1264,6 +1263,7 @@ app.addEventListener('click', (e) => {
     case 'open-log':
       ui.nextStep = Number(el.dataset.step || 0);
       ui.nextNote = !!el.dataset.note;
+      ui.nextFlow = el.dataset.flow || null;
       go('log/' + el.dataset.date);
       break;
     case 'sheet-next':
@@ -1287,9 +1287,6 @@ app.addEventListener('click', (e) => {
       ui.sheet.noteOpen = true;
       ui.sheet.focus = 'note';
       render();
-      break;
-    case 'quick-period':
-      quickPeriod();
       break;
     case 'period-ended':
       store.update((d) => (d.endedOn = todayKey()));
