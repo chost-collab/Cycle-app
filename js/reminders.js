@@ -6,13 +6,13 @@ import * as store from './store.js';
 import { todayKey, addDays, fromKey, toKey } from './cycle.js';
 
 // The timer's web address. While this is empty, reminders don't show anywhere in the app.
-export const TIMER_URL = '';
+export const TIMER_URL = 'https://cycle-timer.monthly-bear-app.workers.dev';
 
 // Kept apart from her data, so a backup restored on another phone doesn't carry this phone's keys
 const KEY = 'cycle-reminder-v1';
 const LOGGED = 'cycle-reminder-logged'; // read by sw.js when a reminder arrives
 
-const timerUrl = () => globalThis.CYCLE_TIMER_URL || TIMER_URL; // the browser checks use their own
+const timerUrl = () => globalThis.CYCLE_TIMER_URL ?? TIMER_URL; // the browser checks use their own
 
 let device = {}; // { on, id, key, since, sent, sentOn, off: [ids still to delete] }
 try {
