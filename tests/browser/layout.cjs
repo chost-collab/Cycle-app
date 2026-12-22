@@ -24,7 +24,7 @@ for (const z of [1, 1.3]) setups.push({ name: `390px phone, ${Math.round(z * 100
 for (const z of [1, 1.15, 1.3]) setups.push({ name: `cover screen, ${Math.round(z * 100)}% text`, w: 300 / z, h: 312 / z });
 
 // [data, label, address, buttons to tap first]
-// A button starting with "." is a CSS class. A last "offer" or "on" makes reminders available (see pretend-push.cjs).
+// One starting with "." or "#" is a CSS class or id. A last "offer" or "on" makes reminders available (see pretend-push.cjs).
 // A button name starting with "?" is optional: if it isn't shown at this size
 // (for example the phase button, hidden on the cover screen), the screen is skipped.
 const screens = [
@@ -83,6 +83,9 @@ const screens = [
   ['typical', 'today with the reminder offer', '#today', [], 'offer'],
   ['longText', 'how reminders work pop-up', '#settings', ['.switch'], 'offer'],
   ['typical', 'settings with reminders on', '#settings', [], 'on'],
+  ['typical', 'settings with reminders after missed days', '#settings', ['#when-miss'], 'on'],
+  ['longText', 'period reminders pop-up', '#settings', ['#when-due'], 'on'],
+  ['typical', 'settings with period reminders', '#settings', ['#when-due', 'remind-due'], 'on'],
 ];
 
 module.exports = async function layout(browser, baseURL, outDir) {
@@ -116,7 +119,7 @@ module.exports = async function layout(browser, baseURL, outDir) {
           await page.waitForSelector('.screen');
           let hidden = false;
           for (const a of taps || []) {
-            const sel = a.startsWith('.') ? a : `[data-action="${a.replace(/^\?/, '')}"]`;
+            const sel = /^[.#]/.test(a) ? a : `[data-action="${a.replace(/^\?/, '')}"]`;
             if (a.startsWith('?') && !(await page.isVisible(sel))) { hidden = true; break; }
             await page.click(sel, { timeout: 5000 });
           }

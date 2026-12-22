@@ -61,7 +61,7 @@ const ui = {
   installPrompt: null,
   waitingWorker: null,
   surprise: null, // note being shown
-  remindAsk: false, // the "before you turn this on" pop-up
+  remindAsk: null, // the pop-up saying what the timer can tell: 'on' or 'due'
   pinSetup: null, // { first: '' , stage: 'first'|'confirm', entry: '' }
 };
 
@@ -137,7 +137,7 @@ window.addEventListener('hashchange', () => {
   const sheetMove = !!ui.sheet || route().name === 'log';
   ui.surprise = null;
   ui.phaseInfo = null;
-  ui.remindAsk = false;
+  ui.remindAsk = null;
   if (ui.sheet && route().name !== 'log') commitSheet(); // closing the Log pop-up saves it
   if (!ui.sheet) ui.draft = null;
   render();
@@ -1134,30 +1134,55 @@ function settingsScreen() {
 function reminderCard() {
   if (!reminders.available()) return '';
   const on = reminders.isOn();
-  const { time, every } = reminders.prefs();
-  const often = (n, label) =>
-    `<button data-action="remind-every" data-v="${n}" aria-pressed="${every === n}">${label}</button>`;
+  const { time, when, gap, lead, during } = reminders.prefs();
+  const choice = (id, title, text, more = '') => `<div class="opt${when === id ? ' on' : ''}">
+        <label for="when-${id}"><input type="radio" name="remind-when" id="when-${id}" value="${id}" data-input="remind-when" ${when === id ? 'checked' : ''}>
+        <span><b>${title}</b><span class="small">${text}</span></span></label>
+        ${when === id ? more : ''}
+      </div>`;
+  const pills = (action, label, now, list) => `<div class="pills" role="group" aria-label="${label}">${list
+    .map(([n, t]) => `<button data-action="${action}" data-v="${n}" aria-pressed="${n === now}">${t}</button>`).join('')}</div>`;
+  const known = findPeriods(store.get().days).length > 0;
   return `<div class="card">
       <div class="row" style="padding:0"><div><h2>Remind me to log</h2><p class="muted small">Skips days you've already logged.</p></div>
       <input type="checkbox" role="switch" class="switch" data-input="remind" ${on ? 'checked' : ''} aria-label="Remind me to log"></div>
       ${!on && reminders.isBlocked() ? `<p class="small">Notifications are blocked. Allow them for Cycle in your phone's settings first.</p>` : ''}
-      ${on ? `<h3 id="often">How often</h3>
-      <div class="seg" role="group" aria-labelledby="often">${often(1, 'Every day')}${often(3, 'If I miss 3 days')}</div>
+      ${on ? `<h3 id="when">When to remind me</h3>
+      <div class="opts" role="radiogroup" aria-labelledby="when">
+      ${choice('day', 'Every day', "Only on days you haven't logged.")}
+      ${choice('miss', 'If I miss a few days', 'A nudge after a gap in your logs.',
+        pills('remind-gap', 'Missed days', gap, reminders.GAPS.map((n) => [n, `${n} days`])))}
+      ${choice('due', 'When my period is due', "Each evening until you log that it's started.",
+        pills('remind-lead', 'Start', lead, [[0, 'On the day'], [1, '1 day before'], [2, '2 before']]) +
+        `<div class="during"><label for="remind-during">Keep going during my period</label>
+        <input type="checkbox" role="switch" class="switch" id="remind-during" data-input="remind-during" ${during ? 'checked' : ''}></div>
+        ${known ? '' : '<p class="small">Log a period first, so the app knows when the next one is due.</p>'}`)}
+      </div>
       <label for="remind-time">Around</label>
       <input type="time" id="remind-time" value="${time}" data-input="remind-time" required>` : ''}
     </div>`;
 }
 
-// What the timer knows, said plainly before she turns it on
+// What the timer can tell, said plainly before she turns reminders on or picks the period option
 function remindAsk() {
   const from = (store.get().profile || {}).from;
+  const who = from ? esc(from) : 'whoever looks after the timer';
+  const Who = from ? esc(from) : 'Whoever looks after the timer';
+  const switching = ui.remindAsk === 'due';
+  const due = switching || reminders.prefs().when === 'due';
+  const lines = [
+    !switching && `Your phone tells a small online timer when to nudge you, and to skip days you've logged.${from ? ` ${who} looks after the timer.` : ''}`,
+    due
+      ? `For reminders around your period, the timer has to hold those dates. ${Who} could work out roughly when your period is.`
+      : `${Who} could tell whether you've logged, but never what.`,
+    `Everything you log ${switching ? 'still ' : ''}stays on this phone.`,
+  ].filter(Boolean);
   return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="remind-title" data-action="remind-close">
     <div class="card phase-card">
       ${bear('SetupCalendar', 96)}
-      <h1 id="remind-title" style="font-size:24px">How reminders work</h1>
-      <p style="text-align:left">Your phone tells a small online timer when to nudge you, and to skip days you've logged. ${from ? `${esc(from)} looks after the timer and` : 'Whoever looks after the timer'} could tell whether you've logged, but never what.</p>
-      <p style="text-align:left;width:100%">Everything you log stays on this phone.</p>
-      <button class="btn purple" style="width:100%" data-action="remind-on">Turn on reminders</button>
+      <h1 id="remind-title" style="font-size:24px">${switching ? 'Before you pick this' : 'How reminders work'}</h1>
+      ${lines.map((l) => `<p style="text-align:left;width:100%">${l}</p>`).join('')}
+      <button class="btn purple" style="width:100%" data-action="${switching ? 'remind-due' : 'remind-on'}">${switching ? 'Use this option' : 'Turn on reminders'}</button>
       <button class="btn ghost" style="width:100%" data-action="remind-close">Not now</button>
     </div>
   </div>`;
@@ -1166,7 +1191,7 @@ function remindAsk() {
 async function remindOn(button) {
   button.disabled = true;
   const problem = await reminders.turnOn();
-  ui.remindAsk = false;
+  ui.remindAsk = null;
   if (!problem) store.update((d) => (d.reminderOffered = true));
   toast(problem || 'Reminders are on');
   render();
@@ -1450,14 +1475,20 @@ app.addEventListener('click', (e) => {
       shareList();
       break;
     case 'remind-ask':
-      ui.remindAsk = true;
+      ui.remindAsk = 'on';
       render();
       app.querySelector('.phase-card .btn')?.focus();
       break;
     case 'remind-close':
       if (e.target.closest('.phase-card') && !e.target.closest('button')) break; // taps inside the card
-      ui.remindAsk = false;
+      ui.remindAsk = null;
       render();
+      break;
+    case 'remind-due':
+      ui.remindAsk = null;
+      store.update((d) => (d.settings.remindWhen = 'due'));
+      render();
+      document.getElementById('when-due')?.focus({ preventScroll: true });
       break;
     case 'remind-on':
       remindOn(el);
@@ -1467,8 +1498,12 @@ app.addEventListener('click', (e) => {
       toast('You can turn them on in Settings');
       render();
       break;
-    case 'remind-every':
+    case 'remind-gap':
       store.update((d) => (d.settings.remindEvery = Number(v)));
+      render();
+      break;
+    case 'remind-lead':
+      store.update((d) => (d.settings.remindLead = Number(v)));
       render();
       break;
     case 'backup':
@@ -1558,7 +1593,7 @@ app.addEventListener('change', (e) => {
   }
   if (k === 'remind') {
     if (e.target.checked) {
-      ui.remindAsk = true; // stays off until she has read how it works
+      ui.remindAsk = 'on'; // stays off until she has read how it works
       render();
       app.querySelector('.phase-card .btn')?.focus();
     } else {
@@ -1566,6 +1601,23 @@ app.addEventListener('change', (e) => {
       toast('Reminders are off');
       render();
     }
+  }
+  if (k === 'remind-when') {
+    const when = e.target.value;
+    if (when === 'due') {
+      ui.remindAsk = 'due'; // the timer can tell more with this one, so say so first
+      render();
+      app.querySelector('.phase-card .btn')?.focus();
+    } else {
+      // Fix the number of days too, so an older choice of 1 isn't read as "every day" later
+      const { gap } = reminders.prefs();
+      store.update((d) => Object.assign(d.settings, { remindWhen: when, remindEvery: gap }));
+      render();
+      document.getElementById('when-' + when)?.focus({ preventScroll: true });
+    }
+  }
+  if (k === 'remind-during') {
+    store.update((d) => (d.settings.remindDuring = e.target.checked));
   }
   if (k === 'remind-time') {
     if (e.target.value) store.update((d) => (d.settings.remindTime = e.target.value));

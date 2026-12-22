@@ -3,8 +3,8 @@
 // Each phone gets its own small store (a Durable Object) holding only:
 //   endpoint  the phone's push address
 //   key       the key that proves a push for that address comes from this timer
-//   next      when the next reminder is due
-//   every     how many days until the one after that (1 or 3)
+//   times     when the next reminders are due (usually one, or a run of days around her period)
+//   every     how many days to repeat after the last of those (0: stop and delete)
 //   seen      when the app last checked in
 // It is never told her name or anything she logs. The push itself is empty: the words of
 // the notification are already on the phone (sw.js).
@@ -37,17 +37,20 @@ export async function pushAuth(endpoint, key, contact, now = Date.now()) {
 // Returns just the fields the timer keeps, or null if anything about the request is wrong
 export async function readReminder(raw, now = Date.now()) {
   try {
-    const { endpoint, key, next, every } = JSON.parse(raw);
+    const { endpoint, key, next, times = [next], every } = JSON.parse(raw); // app v35 and earlier sent only `next`
     const url = new URL(endpoint);
     if (url.protocol !== 'https:' || url.port || !PUSH_HOSTS.some((h) => h.test(url.hostname))) return null;
-    if (!Number.isFinite(next) || next < now - DAY || next > now + 8 * DAY) return null;
-    if (every !== 1 && every !== 3) return null;
+    if (!Array.isArray(times) || !times.length || times.length > 40) return null;
+    if (!times.every((t, i) => Number.isFinite(t) && t > now - DAY && t < now + 100 * DAY && (!i || t > times[i - 1]))) return null;
+    if (!Number.isInteger(every) || every < 0 || every > 7) return null;
     await importKey(key);
-    return { endpoint: url.href, key: { x: key.x, y: key.y, d: key.d }, next, every, seen: now };
+    return { endpoint: url.href, key: { x: key.x, y: key.y, d: key.d }, times, every, seen: now };
   } catch (e) {
     return null;
   }
 }
+
+const timesOf = (r) => r.times || [r.next]; // saved by the first version of the timer
 
 export class Reminder {
   constructor(state, env) {
@@ -63,15 +66,16 @@ export class Reminder {
     const reminder = await readReminder(await request.text());
     if (!reminder) return new Response('Bad reminder', { status: 400 });
     await this.storage.put('reminder', reminder);
-    await this.storage.setAlarm(Math.max(reminder.next, Date.now()));
+    await this.storage.setAlarm(Math.max(reminder.times[0], Date.now()));
     return new Response(null, { status: 204 });
   }
 
   async alarm() {
     const r = await this.storage.get('reminder');
     if (!r) return;
+    const times = timesOf(r);
     const now = Date.now();
-    if (now - r.seen > FORGET_AFTER) return this.forget();
+    if (r.every && now - r.seen > FORGET_AFTER) return this.forget();
 
     let status = 0;
     try {
@@ -92,18 +96,24 @@ export class Reminder {
 
     // She may have logged, changed the time or turned reminders off while that was sending
     const latest = await this.storage.get('reminder');
-    if (!latest || latest.next !== r.next || latest.endpoint !== r.endpoint) return;
+    if (!latest || latest.endpoint !== r.endpoint || String(timesOf(latest)) !== String(times)) return;
 
     // The phone turned notifications off or the app was removed: nothing left to remind
     if (status === 404 || status === 410) return this.forget();
 
     const busy = status === 0 || status === 429 || status >= 500;
-    if (busy && now - r.next < 60 * 60 * 1000) return this.storage.setAlarm(now + RETRY_AFTER);
+    if (busy && now - times[0] < 60 * 60 * 1000) return this.storage.setAlarm(now + RETRY_AFTER);
 
-    let next = r.next;
-    while (next <= now) next += r.every * DAY;
-    await this.storage.put('reminder', { ...latest, next });
-    await this.storage.setAlarm(next);
+    const left = times.slice(1).filter((t) => t > now);
+    if (!left.length) {
+      if (!r.every) return this.forget(); // that was the last one; the app asks again when it's opened
+      let next = times[times.length - 1];
+      while (next <= now) next += r.every * DAY;
+      left.push(next);
+    }
+    const { next, ...rest } = latest;
+    await this.storage.put('reminder', { ...rest, times: left });
+    await this.storage.setAlarm(left[0]);
   }
 
   async forget() {

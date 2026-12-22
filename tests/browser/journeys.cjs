@@ -853,8 +853,8 @@ module.exports = async function journeys(browser, baseURL) {
       await page.waitForSelector('.toast:has-text("Reminders are on")');
       await settle(page);
       const put = calls.filter((c) => c.method === 'PUT').pop();
-      ok('reminders: turning on asks for tonight at 8pm', put && when(put.body.next) === '21/12/2026, 20:00' && put.body.every === 1, JSON.stringify(put));
-      ok('reminders: the timer is sent only an address, a key and times', put && Object.keys(put.body).sort().join() === 'endpoint,every,key,next' && !JSON.stringify(put).match(/Sam|Alex|Cramps|Headache/), JSON.stringify(put?.body));
+      ok('reminders: turning on asks for tonight at 8pm', put && when(put.body.times[0]) === '21/12/2026, 20:00' && put.body.every === 1, JSON.stringify(put));
+      ok('reminders: the timer is sent only an address, a key and times', put && Object.keys(put.body).sort().join() === 'endpoint,every,key,times' && !JSON.stringify(put).match(/Sam|Alex|Cramps|Headache/), JSON.stringify(put?.body));
       ok('reminders: the offer goes once they are on', !(await text(page)).includes('Want a reminder to log?'));
       const id = put.id;
 
@@ -863,7 +863,7 @@ module.exports = async function journeys(browser, baseURL) {
       await page.click('.sheet-x');
       await settle(page);
       const skip = calls[calls.length - 1];
-      ok('reminders: logging today skips tonight', skip.id === id && when(skip.body.next) === '22/12/2026, 20:00', JSON.stringify(skip));
+      ok('reminders: logging today skips tonight', skip.id === id && when(skip.body.times[0]) === '22/12/2026, 20:00', JSON.stringify(skip));
 
       const n = calls.length;
       await page.reload();
@@ -872,13 +872,17 @@ module.exports = async function journeys(browser, baseURL) {
       ok('reminders: opening the app again the same day sends nothing new', calls.length === n, `${calls.length - n} extra`);
 
       await page.goto(URL + '#settings');
-      await page.click('[data-action="remind-every"][data-v="3"]');
+      await page.click('label[for="when-miss"]');
       await settle(page);
-      ok('reminders: "If I miss 3 days" moves it to 3 days after the last log', when(calls[calls.length - 1].body.next) === '24/12/2026, 20:00' && calls[calls.length - 1].body.every === 3);
+      ok('reminders: "If I miss 3 days" moves it to 3 days after the last log', when(calls[calls.length - 1].body.times[0]) === '24/12/2026, 20:00' && calls[calls.length - 1].body.every === 3);
+      await page.click('[data-action="remind-gap"][data-v="5"]');
+      await settle(page);
+      ok('reminders: 5 missed days moves it on again', when(calls[calls.length - 1].body.times[0]) === '26/12/2026, 20:00' && calls[calls.length - 1].body.every === 5);
+      await page.click('[data-action="remind-gap"][data-v="3"]');
       await page.fill('#remind-time', '07:30');
       await page.locator('#remind-time').blur();
       await settle(page);
-      ok('reminders: changing the time is passed on', when(calls[calls.length - 1].body.next) === '24/12/2026, 07:30', JSON.stringify(calls[calls.length - 1]));
+      ok('reminders: changing the time is passed on', when(calls[calls.length - 1].body.times[0]) === '24/12/2026, 07:30', JSON.stringify(calls[calls.length - 1]));
 
       const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="backup"]')]);
       const file = fs.readFileSync(await dl.path(), 'utf8');
@@ -895,6 +899,47 @@ module.exports = async function journeys(browser, baseURL) {
       const last = calls[calls.length - 1];
       ok('reminders: and the timer is told to delete it once back online', last.method === 'DELETE' && last.id === id, JSON.stringify(last));
       ok('reminders: no script errors', !page.errors.length, page.errors.join('; '));
+      await ctx.close();
+    }
+
+    {
+      // When my period is due: S.typical's last period started 24 Nov, so the next is due 22 Dec
+      const { ctx, page, calls } = await withTimer(d);
+      await page.goto(URL + '#settings');
+      await page.click('.switch');
+      await page.click('[data-action="remind-on"]');
+      await page.waitForSelector('.toast:has-text("Reminders are on")');
+      await settle(page);
+      const n = calls.length;
+      await page.click('label[for="when-due"]');
+      const pop = await page.locator('.overlay').innerText();
+      ok('reminders: the period option first says what the timer can tell', pop.includes('Alex could work out roughly when your period is') && calls.length === n, pop);
+      await page.click('.overlay .btn.ghost');
+      await settle(page);
+      ok('reminders: Not now keeps the old choice', (await page.isChecked('#when-day')) && calls.length === n);
+      await page.click('label[for="when-due"]');
+      await page.click('[data-action="remind-due"]');
+      await settle(page);
+      const days = () => { const b = calls[calls.length - 1].body; return b.times.map((t) => when(t).slice(0, 5)).join(' ') + ' then ' + b.every; };
+      ok('reminders: period option sends the evenings from the day before until a week after', days() === '21/12 22/12 23/12 24/12 25/12 26/12 27/12 28/12 29/12 then 0', days());
+      await page.click('[data-action="remind-lead"][data-v="0"]');
+      await settle(page);
+      ok('reminders: period option can start on the day', days().startsWith('22/12 '), days());
+
+      await page.goto(URL + '#log/2026-12-21');
+      await page.click('.sheet .tile.flow[data-v="Medium"]');
+      await page.click('.sheet-x');
+      await settle(page);
+      ok('reminders: once she logs it, they keep going for the rest of her period', days().startsWith('22/12 23/12 24/12 25/12 18/01'), days());
+      await page.goto(URL + '#settings');
+      await page.click('#remind-during');
+      await settle(page);
+      ok('reminders: or not, if that is switched off', days().startsWith('18/01 '), days());
+
+      await page.click('.switch');
+      await page.click('.switch');
+      ok('reminders: turning them on again with the period option picked says so too', (await page.locator('.overlay').innerText()).includes('roughly when your period is'));
+      ok('reminders: no script errors with the period option', !page.errors.length, page.errors.join('; '));
       await ctx.close();
     }
 

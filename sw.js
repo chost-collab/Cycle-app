@@ -1,6 +1,6 @@
 // Keeps the app working offline. Bump VERSION whenever any file changes,
 // so phones pick up the update.
-const VERSION = 'v35';
+const VERSION = 'v36';
 const CACHE = 'cycle-' + VERSION;
 const LOGGED = 'cycle-reminder-logged'; // the last day she logged, written by js/reminders.js
 const FILES = [
@@ -68,7 +68,7 @@ self.addEventListener('fetch', (event) => {
 });
 
 // ---------- Reminders to log ----------
-// The push is empty; the words are here. It never mentions periods, since it can show on the lock screen.
+// The push is empty; the words are here. Keep the title short: Android cuts it to about 11 letters. It never mentions periods, since it can show on the lock screen.
 
 const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -79,8 +79,8 @@ async function remind() {
   // She logged with no signal, so the timer didn't know to skip. Chrome insists on showing
   // something for every push, so keep it quiet and kind.
   const done = logged === today;
-  await self.registration.showNotification(done ? 'All logged for today' : 'How was today?', {
-    body: done ? 'Nothing left to do.' : 'Tap to log your day.',
+  await self.registration.showNotification(done ? 'All done' : 'Log today', {
+    body: done ? 'Today is already logged.' : 'How was your day? Tap to add it.',
     tag: 'log-reminder', // a new one replaces an old one
     icon: 'icons/reminder-bear.png',
     badge: 'icons/reminder-badge.png',

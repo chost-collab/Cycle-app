@@ -141,7 +141,7 @@ module.exports = async function updates(browser, baseURL, site) {
         await (await caches.open('cycle-reminder-logged')).put('logged', new Response(on ? today : ''));
       }, logged);
       await cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(baseURL).origin, registrationId, data: '' });
-      const title = logged ? 'All logged for today' : 'How was today?';
+      const title = logged ? 'All done' : 'Log today';
       // (waitForFunction can't be used: it doesn't wait for answers that arrive later)
       let shown;
       for (let i = 0; i < 100; i++) {
@@ -152,10 +152,10 @@ module.exports = async function updates(browser, baseURL, site) {
       return shown;
     };
     const asked = await push(false);
-    ok('reminder notification: asks how today was and opens today\'s log', asked.length === 1 && asked[0].title === 'How was today?' && asked[0].actions === 2 && /^log\/\d{4}-\d\d-\d\d$/.test(asked[0].open), JSON.stringify(asked));
+    ok('reminder notification: asks her to log and opens today\'s log', asked.length === 1 && asked[0].title === 'Log today' && asked[0].actions === 2 && /^log\/\d{4}-\d\d-\d\d$/.test(asked[0].open), JSON.stringify(asked));
     ok('reminder notification: never mentions periods', !/period|cycle|flow/i.test(asked.map((n) => n.title + n.body).join()));
     const done = await push(true);
-    ok('reminder notification: quiet and different if today is already logged, and replaces the old one', done.length === 1 && done[0].title === 'All logged for today' && done[0].silent, JSON.stringify(done));
+    ok('reminder notification: quiet and different if today is already logged, and replaces the old one', done.length === 1 && done[0].title === 'All done' && done[0].silent, JSON.stringify(done));
     for (const f of ['icons/reminder-bear.png', 'icons/reminder-badge.png']) ok(`${f} exists and is kept for offline use`, fs.existsSync(path.join(site, f)) && swText.includes(`'${f}'`));
     await ctx.close();
   }

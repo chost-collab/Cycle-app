@@ -55,22 +55,29 @@ She can add her own items and share the list.
 ## Reminders
 
 She can turn on a reminder to log her day, in Settings or from a one-time offer on Today. It's off until she does.
-She picks a time, and either every day or only after 3 days in a row without a log. Days she has logged are skipped.
-The notification says "How was today?" and never mentions periods.
+She picks a time, and one of:
+
+- **Every day.**
+- **If I miss a few days:** after 2, 3, 5 or 7 days in a row without a log.
+- **When my period is due:** each evening from the day it's due, or 1 or 2 days before, until she logs it. It stops a
+  week after it was due. It can keep going through her period.
+
+Days she has logged are skipped. The notification never mentions periods, whichever she picks.
 
 **How it works.** A web page can't wake a phone at a set time by itself, so a small timer (`timer/worker.js`) does it.
-When reminders are on, the app tells the timer the phone's push address, a signing key made on the phone, when the next
-reminder is due and whether to repeat every 1 or 3 days. Logging a day moves "when the next reminder is due" past that
-day. The push it sends is empty; the words are in `sw.js`.
+When reminders are on, the app tells the timer the phone's push address, a signing key made on the phone, the times to
+remind her, and whether to repeat after the last one. Logging a day takes that day out of the times. The push it sends
+is empty; the words are in `sw.js`.
 
 **Privacy.** The timer is never told her name or anything she logs, and keeps no history or request logs. Whoever owns
-the Cloudflare account could work out whether she has logged that day. Google's push service sees that her phone got a
-push, and when. Turning reminders off deletes the timer's copy, as does not opening the app for 60 days.
+the Cloudflare account could work out whether she has logged that day and, with the period option, roughly when her
+period is. The app says so before she turns either on. Google's push service sees that her phone got a push, and when.
+Turning reminders off deletes the timer's copy. So does not opening the app for 60 days, or running out of times.
 
 **Setting up the timer.** In Cloudflare, create a Worker from this repository, named `cycle-timer`, with `timer` as the
 root directory. Then put its `workers.dev` address in `TIMER_URL` in `js/reminders.js`. While that is empty, reminders
 don't show in the app. Changes in `timer/` go live when they reach `main`. If the app moves to a new address, change
 `APP_ORIGIN` in `timer/wrangler.jsonc`.
 
-**Clock changes.** The timer repeats in steps of exactly 24 hours, so after the clocks change a reminder can be an hour
+**Clock changes.** Daily reminders repeat in steps of exactly 24 hours, so after the clocks change a reminder can be an hour
 out until she next opens the app, which sets it right.
