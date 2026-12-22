@@ -1005,5 +1005,33 @@ module.exports = async function journeys(browser, baseURL) {
     }
   }
 
+  // 21. Restoring a backup while reminders are on: they stay on, and the timer follows the restored data
+  {
+    const due = { remindWhen: 'due', remindLead: 1, remindDuring: true, remindTime: '20:00' };
+    const { ctx, page } = await fresh(browser, { data: { ...S.typical, notes: [], settings: { ...S.typical.settings, ...due } }, hash: '#settings' });
+    const puts = [];
+    await ctx.route('https://timer.test/**', async (r) => {
+      const q = r.request();
+      if (q.method() === 'PUT') puts.push(q.postDataJSON());
+      return r.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'PUT, DELETE', 'Access-Control-Allow-Headers': 'Content-Type' } });
+    });
+    await page.addInitScript(pretendPush, { on: true });
+    await page.reload();
+    await page.waitForSelector('.screen');
+    await page.waitForTimeout(400);
+    const firstDay = (body) => body && new Date(body.times[0]).toISOString().slice(0, 10);
+    const before = firstDay(puts[puts.length - 1]);
+    const file = path.join(tmp, 'restore-with-reminders.json');
+    fs.writeFileSync(file, JSON.stringify({ app: 'cycle-app', ...S.longCycle, settings: { ...S.longCycle.settings, ...due } }));
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-action="restore"]')]);
+    await chooser.setFiles(file);
+    await page.waitForTimeout(500);
+    const after = firstDay(puts[puts.length - 1]);
+    const stillOn = await page.evaluate(() => !!JSON.parse(localStorage.getItem('cycle-reminder-v1') || '{}').on);
+    ok('restoring a backup keeps reminders on and moves them to the restored cycle', stillOn && before === '2026-12-21' && after === '2027-01-18', `on: ${stillOn}, first reminder before ${before}, after ${after}`);
+    ok('no script errors restoring with reminders on', !page.errors.length, page.errors.join('; '));
+    await ctx.close();
+  }
+
   return results;
 };
