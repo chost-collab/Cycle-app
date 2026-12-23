@@ -915,9 +915,8 @@ module.exports = async function journeys(browser, baseURL) {
     }
 
     {
-      // When my period is due: S.typical's last period started 24 Nov, so the next is due 22 Dec.
-      // No notes, so the random "A note from you" pop-up can't cover Settings after the period day is logged.
-      const { ctx, page, calls } = await withTimer({ ...d, notes: [] });
+      // When my period is due: S.typical's last period started 24 Nov, so the next is due 22 Dec
+      const { ctx, page, calls } = await withTimer(d);
       await page.goto(URL + '#settings');
       await page.click('.switch');
       await page.click('[data-action="remind-on"]');
@@ -1156,6 +1155,50 @@ module.exports = async function journeys(browser, baseURL) {
       ok(`${label}: no prompt card shows or is marked as seen; the main screen then shows the backup card`, !small.length && !d.reminderOffered && !d.notePromptFor && !d.backupNudgeDismissed && !d.lastBackup && big.join() === 'Time for a backup', `small: ${small}; big: ${big}; saved: ${JSON.stringify({ reminderOffered: d.reminderOffered, notePromptFor: d.notePromptFor, backupNudgeDismissed: d.backupNudgeDismissed })}`);
       await ctx.close();
     }
+  }
+
+  // 23. Today's greeting: the time-of-day changes, "It's eleven eleven" at 11:11 and 23:11,
+  // and it changes while Today stays open without disturbing anything on screen
+  {
+    const greeting = (page) => page.$eval('.today-header h1', (e) => e.textContent);
+    const { ctx, page } = await fresh(browser, { data: S.typical, time: '2026-12-21T00:00:30Z', hash: '#today' });
+    const want = [['00:00', 'Good night'], ['05:59', 'Good night'], ['06:00', 'Good morning'], ['11:10', 'Good morning'], ['11:11', "It's eleven eleven"], ['11:12', 'Good morning'],
+      ['11:59', 'Good morning'], ['12:00', 'Good afternoon'], ['17:59', 'Good afternoon'], ['18:00', 'Good evening'], ['22:59', 'Good evening'], ['23:00', 'Good night'],
+      ['23:10', 'Good night'], ['23:11', "It's eleven eleven"], ['23:12', 'Good night'], ['23:59', 'Good night']];
+    const wrong = [];
+    for (const [t, g] of want) {
+      await ctx.clock.setFixedTime(new Date(`2026-12-21T${t}:30Z`)); // London is on GMT in December
+      await page.goto(URL + '#calendar');
+      await page.goto(URL + '#today');
+      await page.waitForSelector('.today-header h1');
+      const got = await greeting(page);
+      if (got !== `${g}, Sam`) wrong.push(`${t}: ${got}`);
+    }
+    ok('greeting is right at every change of time of day, and at 11:11 and 23:11', !wrong.length, wrong.join('; '));
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await fresh(browser, { data: S.typical, time: '2026-07-01T10:11:30Z', hash: '#today' });
+    ok('greeting at 11:11 in British Summer Time', (await page.$eval('.today-header h1', (e) => e.textContent)) === "It's eleven eleven, Sam");
+    await ctx.close();
+  }
+  {
+    // Open just before 11:11 with a note half typed in the Log pop-up
+    const { ctx, page } = await fresh(browser, { data: S.typical, time: '2026-12-21T11:10:30Z', hash: '#today' });
+    await page.click('.quick [data-step="3"]');
+    await page.waitForSelector('.sheet');
+    if (!(await page.$('#note'))) await page.click('[data-action="sheet-note"]');
+    await page.fill('#note', 'half typed');
+    const state = () => page.evaluate(() => ({ greeting: document.querySelector('.today-header h1').textContent, sheet: !!document.querySelector('.sheet'), note: document.querySelector('#note')?.value, typing: document.activeElement?.id === 'note' }));
+    const before = await state();
+    await ctx.clock.runFor(45000);
+    const during = await state();
+    await ctx.clock.runFor(60000);
+    const after = await state();
+    ok('greeting changes to "It\'s eleven eleven" and back while Today stays open', before.greeting === 'Good morning, Sam' && during.greeting === "It's eleven eleven, Sam" && after.greeting === 'Good morning, Sam', [before, during, after].map((x) => x.greeting).join(' > '));
+    ok('the greeting changing leaves the Log pop-up open, the half-typed note and the keyboard as they were', [during, after].every((x) => x.sheet && x.note === 'half typed' && x.typing), JSON.stringify(after));
+    ok('no script errors around the greeting', !page.errors.length, page.errors.join('; '));
+    await ctx.close();
   }
 
   return results;
