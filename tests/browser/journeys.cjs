@@ -915,8 +915,9 @@ module.exports = async function journeys(browser, baseURL) {
     }
 
     {
-      // When my period is due: S.typical's last period started 24 Nov, so the next is due 22 Dec
-      const { ctx, page, calls } = await withTimer(d);
+      // When my period is due: S.typical's last period started 24 Nov, so the next is due 22 Dec.
+      // No notes, so the random "A note from you" pop-up can't cover Settings after the period day is logged.
+      const { ctx, page, calls } = await withTimer({ ...d, notes: [] });
       await page.goto(URL + '#settings');
       await page.click('.switch');
       await page.click('[data-action="remind-on"]');
