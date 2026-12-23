@@ -86,6 +86,8 @@ const screens = [
   ['typical', 'settings with reminders after missed days', '#settings', ['#when-miss'], 'on'],
   ['longText', 'period reminders pop-up', '#settings', ['#when-due'], 'on'],
   ['typical', 'settings with period reminders', '#settings', ['#when-due', 'remind-due'], 'on'],
+  // The longest greeting, with a long name (the 6th item is the time on the phone's clock)
+  ['longText', 'today at 11:11, long name', '#today', [], null, '2026-12-21T11:11:20Z'],
 ];
 
 module.exports = async function layout(browser, baseURL, outDir) {
@@ -95,7 +97,7 @@ module.exports = async function layout(browser, baseURL, outDir) {
   let skipped = 0;
   for (const s of setups) {
     for (const theme of ['light', 'dark']) {
-      for (const [data, label, hash, taps, reminders] of screens) {
+      for (const [data, label, hash, taps, reminders, time] of screens) {
         const ctx = await browser.newContext({
           viewport: { width: Math.round(s.w), height: Math.round(s.h) },
           deviceScaleFactor: 1,
@@ -107,7 +109,7 @@ module.exports = async function layout(browser, baseURL, outDir) {
         });
         const where = `${label} | ${s.name} | ${theme}`;
         try {
-          await ctx.clock.setFixedTime(new Date('2026-12-21T10:00:00Z'));
+          await ctx.clock.setFixedTime(new Date(time || '2026-12-21T10:00:00Z'));
           const page = await ctx.newPage();
           const errors = [];
           page.on('pageerror', (e) => errors.push(e.message));

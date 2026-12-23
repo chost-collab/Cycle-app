@@ -80,6 +80,9 @@ module.exports = async function updates(browser, baseURL, site) {
     await page.reload();
     const banner = await page.waitForSelector('[data-action="update-now"]', { timeout: 10000 }).then(() => true, () => false);
     ok(`update ${n}: "Update ready" shows on Today`, banner);
+    // Other prompt cards (here the reminder offer) wait until the update is done
+    const cards = await page.$$eval('.banner p b', (x) => x.map((e) => e.textContent));
+    ok(`update ${n}: it is the only prompt card on Today`, cards.join() === 'Update ready', cards.join(' + '));
     if (banner) {
       await Promise.all([page.waitForEvent('load', { timeout: 10000 }).catch(() => {}), page.click('[data-action="update-now"]')]);
     }
