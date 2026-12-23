@@ -939,6 +939,7 @@ module.exports = async function journeys(browser, baseURL) {
       await settle(page);
       ok('reminders: period option can start on the day', days().startsWith('22/12 '), days());
 
+      await page.evaluate(() => (Math.random = () => 0.99)); // no surprise note pop-up in the way
       await page.goto(URL + '#log/2026-12-21');
       await page.click('.sheet .tile.flow[data-v="Medium"]');
       await page.click('.sheet-x');

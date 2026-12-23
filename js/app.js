@@ -356,10 +356,16 @@ function ringSvg(p) {
   </svg>`;
 }
 
-function hour() {
-  const h = new Date().getHours();
-  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+function hour(now = new Date()) {
+  const h = now.getHours();
+  if ((h === 11 || h === 23) && now.getMinutes() === 11) return "It's eleven eleven";
+  return h >= 23 || h < 6 ? 'Good night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }
+// Keep the greeting right while Today is open (for 11:11 and the changes of time of day)
+setInterval(() => {
+  const g = app.querySelector('.today-greeting');
+  if (g && g.textContent !== hour()) g.textContent = hour();
+}, 15000);
 
 const BEAR_FACE = '<g><circle cx="-8" cy="-8" r="5.5" fill="#9A6445" stroke="#fff" stroke-width="2.5"/><circle cx="8" cy="-8" r="5.5" fill="#9A6445" stroke="#fff" stroke-width="2.5"/><circle r="12" fill="#9A6445" stroke="#fff" stroke-width="3"/><ellipse cy="3.5" rx="5" ry="3.6" fill="#F8E6D8"/><circle cx="-4.2" cy="-2" r="1.6" fill="#24122C"/><circle cx="4.2" cy="-2" r="1.6" fill="#24122C"/><ellipse cy="2" rx="1.6" ry="1.1" fill="#24122C"/></g>';
 const SPARKLE = '<svg viewBox="-10 -10 20 20" aria-hidden="true"><path d="M0,-8 Q1.5,-1.5 8,0 Q1.5,1.5 0,8 Q-1.5,1.5 -8,0 Q-1.5,-1.5 0,-8Z" fill="#FFD15C" stroke="#3E2A4F" stroke-width="1"/></svg>';
@@ -604,7 +610,7 @@ function todayScreen() {
   return `<section class="screen">
     <div class="header today-header">
       <div class="hide-compact"><p class="muted small" style="font-weight:600">${longDate(today)}</p>
-        <h1>${hour()}${(data.profile || {}).name ? ', ' + esc(data.profile.name) : ''}</h1></div>
+        <h1><span class="today-greeting">${hour()}</span>${(data.profile || {}).name ? ', ' + esc(data.profile.name) : ''}</h1></div>
       <a class="icon-btn" href="#settings" aria-label="Settings">${icon.gear}</a>
     </div>
     ${Object.values(prompts).find(Boolean) || ''}
